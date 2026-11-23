@@ -1,15 +1,15 @@
-"""Implement the six bounded media tools and publish verified outputs."""
+"""Implement bounded media tools and publish verified outputs."""
 
 import os
 import tempfile
 from collections import Counter
 from contextlib import nullcontext
 from fractions import Fraction
-from math import isfinite
+from math import floor, isfinite
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .native import MAX_OUTPUT_BYTES, MAX_SECONDS, Native, fixed_seconds, native_failure
 from .paths import (
@@ -22,6 +22,7 @@ StreamIndex = Annotated[int, Field(ge=0, le=31)]
 Seconds = Annotated[float, Field(ge=0, le=MAX_SECONDS)]
 Duration = Annotated[float, Field(ge=0.000001, le=MAX_SECONDS)]
 AudioProfile = Literal["flac_lossless", "mp3_podcast"]
+EvenDimension = Annotated[int, Field(ge=64, le=1920, multiple_of=2)]
 
 
 class ProbeRequest(BaseModel):
@@ -34,10 +35,13 @@ class WriteRequest(ProbeRequest):
     output: PathText
 
 
-class ConvertVideoRequest(WriteRequest):
-    profile: Literal["mp4_playback", "mpeg2_ps"] = "mp4_playback"
+class VideoAudioRequest(WriteRequest):
     video_index: StreamIndex | None = None
     audio_index: StreamIndex | None = None
+
+
+class ConvertVideoRequest(VideoAudioRequest):
+    profile: Literal["mp4_playback", "mpeg2_ps"] = "mp4_playback"
 
 
 class ConvertAudioRequest(WriteRequest):
@@ -49,16 +53,47 @@ class ExtractAudioRequest(ConvertAudioRequest):
     start_seconds: Seconds = 0
     duration_seconds: Duration | None = None
 
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.duration_seconds is not None and self.start_seconds + self.duration_seconds > MAX_SECONDS:
+            raise ValueError("The extraction range exceeds the input duration limit.")
+        return self
+
 
 class ThumbnailRequest(WriteRequest):
     timestamp_seconds: Seconds
     video_index: StreamIndex | None = None
 
 
-class CompressVideoRequest(WriteRequest):
+class CompressVideoRequest(VideoAudioRequest):
     profile: Literal["mp4_share"] = "mp4_share"
-    video_index: StreamIndex | None = None
-    audio_index: StreamIndex | None = None
+
+
+class TrimRequest(VideoAudioRequest):
+    start_seconds: Seconds
+    end_seconds: Seconds
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.end_seconds - self.start_seconds < 0.000001:
+            raise ValueError("The end must be at least one microsecond after the start.")
+        return self
+
+
+class ResizeRequest(VideoAudioRequest):
+    width: EvenDimension = 1280
+    height: EvenDimension = 720
+    mode: Literal["fit", "pad"] = "fit"
+
+    @model_validator(mode="after")
+    def validate_area(self):
+        if self.width * self.height > 2_073_600:
+            raise ValueError("The resize box exceeds 2,073,600 pixels.")
+        return self
+
+
+class RemuxRequest(VideoAudioRequest):
+    profile: Literal["mp4_copy"] = "mp4_copy"
 
 
 TOOLS = {
@@ -68,11 +103,15 @@ TOOLS = {
     "extract_audio": (ExtractAudioRequest, "Extract a selected audio stream or time range."),
     "generate_thumbnail": (ThumbnailRequest, "Save one JPEG frame at a time in seconds."),
     "compress_video": (CompressVideoRequest, "Make a smaller sharing MP4 with the fixed sharing profile."),
+    "trim_media": (TrimRequest, "Accurately cut a time range to playback MP4 or audio-only PCM WAV."),
+    "resize_video": (ResizeRequest, "Fit video within an even-sized box or pad it to the box size."),
+    "remux_video": (RemuxRequest, "Copy compatible H.264 and optional AAC streams to MP4."),
 }
 
 EXTENSIONS = {
     "mp4_playback": ".mp4", "mpeg2_ps": ".mpg", "mp4_share": ".mp4",
     "flac_lossless": ".flac", "mp3_podcast": ".mp3", "thumbnail": ".jpg",
+    "mp4_copy": ".mp4", "wav_pcm": ".wav",
 }
 
 
@@ -84,11 +123,24 @@ def number(value) -> float | None:
     return result if isfinite(result) else None
 
 
-def ratio(value: str) -> float | None:
+def fraction(value: str | None) -> Fraction | None:
     try:
-        return number(Fraction(value.replace(":", "/")))
+        return Fraction(value.replace(":", "/")) if value else None
     except (ValueError, ZeroDivisionError):
         return None
+
+
+def ratio(value: str | None) -> float | None:
+    return number(fraction(value))
+
+
+def display_size(width: int, height: int, sar: str | None,
+                 rotation: float | None) -> tuple[Fraction, Fraction]:
+    pixel_aspect = fraction(sar)
+    display_width = width * pixel_aspect if pixel_aspect and pixel_aspect > 0 else Fraction(width)
+    if rotation in (90, -90, 270, -270):
+        return Fraction(height), display_width
+    return display_width, Fraction(height)
 
 
 def describe_stream(stream: dict) -> dict:
@@ -106,20 +158,23 @@ def describe_stream(stream: dict) -> dict:
         rotation = next((number(side["rotation"]) for side in stream.get("side_data_list", [])
                          if "rotation" in side), None)
         width, height = stream.get("width"), stream.get("height")
-        sar = ratio(stream.get("sample_aspect_ratio", "")) or 1
-        display_width = max(1, round(width * sar)) if width else None
-        display = (height, display_width) if rotation in (90, -90, 270, -270) else (display_width, height)
+        sar = stream.get("sample_aspect_ratio")
+        display = display_size(width, height, sar, rotation) if width and height else (None, None)
         result.update(
-            width=width, height=height, display_width=display[0], display_height=display[1],
-            sample_aspect_ratio=stream.get("sample_aspect_ratio"), rotation_degrees=rotation,
+            width=width, height=height,
+            display_width=max(1, round(display[0])) if display[0] else None,
+            display_height=max(1, round(display[1])) if display[1] else None,
+            sample_aspect_ratio=sar, rotation_degrees=rotation,
             frame_rate=ratio(stream.get("avg_frame_rate", "")) or ratio(stream.get("r_frame_rate", "")),
             pixel_format=stream.get("pix_fmt"),
+            profile=stream.get("profile"),
         )
     if kind == "audio":
         bits = number(stream.get("bits_per_raw_sample")) or number(stream.get("bits_per_sample"))
         result.update(
             channels=stream.get("channels"), channel_layout=stream.get("channel_layout"),
             sample_rate=number(stream.get("sample_rate")), bits_per_sample=bits,
+            profile=stream.get("profile"),
         )
     return result
 
@@ -168,22 +223,24 @@ def select(media: dict, kind: str, index: int | None, *, optional: bool = False)
     return stream
 
 
-def fit(stream: dict, width: int, height: int) -> str:
-    display_width = stream["display_width"]
-    display_height = stream["display_height"]
-    factor = min(1, width / display_width, height / display_height)
-    fitted_width = max(2, int(display_width * factor) // 2 * 2)
-    fitted_height = max(2, int(display_height * factor) // 2 * 2)
-    return f"scale={fitted_width}:{fitted_height},setsar=1"
+def fit(stream: dict, width: int, height: int, *, upscale: bool = False) -> tuple[int, int]:
+    display_width, display_height = display_size(
+        stream["width"], stream["height"], stream["sample_aspect_ratio"], stream["rotation_degrees"],
+    )
+    factor = min(width / display_width, height / display_height)
+    if not upscale:
+        factor = min(1, factor)
+    even = round if upscale else floor
+    return (max(2, even(display_width * factor / 2) * 2),
+            max(2, even(display_height * factor / 2) * 2))
 
 
-def video_args(profile: str, video: dict) -> tuple[list[str], str, str]:
+def video_args(profile: str, scale: str) -> tuple[list[str], str, str]:
     if profile == "mpeg2_ps":
         return [
-            "-vf", fit(video, 720, 576), "-r", "25", "-c:v", "mpeg2video", "-b:v", "2M",
+            "-vf", scale, "-r", "25", "-c:v", "mpeg2video", "-b:v", "2M",
             "-pix_fmt", "yuv420p", "-f", "vob",
         ], "mpeg2video", "mpeg"
-    scale = fit(video, 1280, 720) if profile == "mp4_share" else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
     crf = "28" if profile == "mp4_share" else "20"
     return [
         "-vf", scale, "-c:v", "libx264", "-preset", "medium", "-crf", crf,
@@ -197,46 +254,95 @@ def audio_args(profile: str, audio: dict, *, extract: bool) -> tuple[list[str], 
     if extract:
         return ["-c:a", "flac", "-sample_fmt", "s16", "-ar", "48000", "-ac", "2", "-f", "flac"], "flac"
     codec, bits = audio["codec"], audio["bits_per_sample"]
-    pcm = codec in ("pcm_u8", "pcm_s8", "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be",
-                    "pcm_s32le", "pcm_s32be")
+    pcm = codec in ("pcm_u8", "pcm_s8", "pcm_s16le", "pcm_s16be", "pcm_s16le_planar",
+                    "pcm_s24le", "pcm_s24be", "pcm_s24le_planar", "pcm_s24daud",
+                    "pcm_s32le", "pcm_s32be", "pcm_s32le_planar")
     if not (codec == "flac" or pcm) or bits is None or not 0 < bits <= 24:
         raise ToolError("unsupported_capability", "Lossless conversion requires integer PCM or FLAC up to 24 bits.")
     sample_format = "s16" if bits <= 16 else "s32"
-    return ["-c:a", "flac", "-sample_fmt", sample_format, "-f", "flac"], "flac"
+    args = ["-c:a", "flac", "-sample_fmt", sample_format, "-f", "flac"]
+    if sample_format == "s32":
+        args.extend(["-bits_per_raw_sample", "24"])
+    return args, "flac"
+
+
+def stream_end(stream: dict, media: dict) -> float | None:
+    duration = stream["duration_seconds"]
+    if duration is None or duration <= 0:
+        return media["duration_seconds"]
+    start, origin = stream["start_seconds"], media["start_seconds"]
+    return duration + (start - origin if start is not None and origin is not None else 0)
+
+
+def output_suffixes(request: WriteRequest) -> tuple[str, ...]:
+    if isinstance(request, TrimRequest):
+        return (EXTENSIONS["mp4_playback"], EXTENSIONS["wav_pcm"])
+    if isinstance(request, (ResizeRequest, ThumbnailRequest)):
+        profile = "thumbnail" if isinstance(request, ThumbnailRequest) else "mp4_playback"
+        return (EXTENSIONS[profile],)
+    return (EXTENSIONS[request.profile],)
 
 
 class Encoding:
-    def __init__(self, request: WriteRequest, media: dict):
+    def __init__(self, request: WriteRequest, media: dict, suffix: str):
         self.request = request
         self.video = None
         self.audio = None
         self.seek = 0
+        self.duration = MAX_SECONDS
         self.time_request = {}
-        maximum = media["duration_seconds"]
-        if isinstance(request, (ConvertVideoRequest, CompressVideoRequest, ThumbnailRequest)):
-            self.video = select(media, "video", request.video_index)
-            maximum = self.video["duration_seconds"] or maximum
-            if isinstance(request, ThumbnailRequest):
-                self.seek = request.timestamp_seconds
-                self.time_request = {"timestamp_seconds": self.seek}
-        if isinstance(request, (ConvertVideoRequest, CompressVideoRequest, ConvertAudioRequest)):
+        self.dimensions = None
+        self.geometry_request = {}
+        if isinstance(request, (VideoAudioRequest, ThumbnailRequest)):
+            self.video = select(media, "video", request.video_index, optional=isinstance(request, TrimRequest))
+        if isinstance(request, (VideoAudioRequest, ConvertAudioRequest)):
             self.audio = select(media, "audio", request.audio_index, optional=self.video is not None)
-        if isinstance(request, ConvertAudioRequest):
-            maximum = self.audio["duration_seconds"] or maximum
+        if isinstance(request, RemuxRequest):
+            if self.video["codec"] != "h264" or (self.audio and self.audio["codec"] != "aac"):
+                raise ToolError("unsupported_capability", "MP4 copy requires H.264 video and optional AAC audio.")
+            self.duration = None
+        if isinstance(request, TrimRequest):
+            if suffix != (".mp4" if self.video else ".wav"):
+                raise invalid("Use MP4 for a video trim or WAV for an audio-only trim.")
+            self.set_range(media, request.start_seconds, request.end_seconds - request.start_seconds)
+            self.time_request = {"start_seconds": request.start_seconds, "end_seconds": request.end_seconds}
         if isinstance(request, ExtractAudioRequest):
-            self.seek = request.start_seconds
-            self.time_request = {"start_seconds": self.seek, "duration_seconds": request.duration_seconds}
-        if maximum is None or self.seek >= maximum:
+            self.set_range(media, request.start_seconds, request.duration_seconds)
+            self.time_request = {
+                "start_seconds": request.start_seconds, "duration_seconds": request.duration_seconds,
+            }
+        if isinstance(request, ThumbnailRequest):
+            self.set_range(media, request.timestamp_seconds)
+            self.time_request = {"timestamp_seconds": request.timestamp_seconds}
+        if isinstance(request, ResizeRequest):
+            self.geometry_request = {"width": request.width, "height": request.height, "mode": request.mode}
+
+    def set_range(self, media: dict, start: float, duration: float | None = None) -> None:
+        maximum = stream_end(self.video or self.audio, media)
+        if maximum is None or start >= maximum:
             raise invalid("The requested time is outside the available stream duration.")
-        requested_duration = self.time_request.get("duration_seconds")
-        if requested_duration is not None and self.seek + requested_duration > maximum + 0.0000005:
+        if duration is not None and start + duration > maximum + 0.0000005:
             raise invalid("The requested range ends after the selected stream.")
-        # Keep optional video audio when it extends past the selected video.
-        if isinstance(request, (ConvertVideoRequest, CompressVideoRequest)) and self.audio:
-            maximum = max(maximum, self.audio["duration_seconds"] or media["duration_seconds"] or maximum)
-        self.duration = requested_duration or (maximum - self.seek)
+        self.seek = start
+        self.duration = duration if duration is not None else min(MAX_SECONDS, maximum - start)
         if self.duration < 0.000001:
             raise invalid("The available range is shorter than one microsecond.")
+
+    def scale(self, profile: str) -> str:
+        request = self.request
+        if isinstance(request, ResizeRequest):
+            box = (request.width, request.height)
+        else:
+            box = {"mpeg2_ps": (720, 576), "mp4_share": (1280, 720), "thumbnail": (1280, 1280)}.get(profile)
+        if box is None:
+            return "scale='max(2,trunc(iw/2)*2)':'max(2,trunc(ih/2)*2)'"
+        width, height = fit(self.video, *box, upscale=isinstance(request, ResizeRequest))
+        filters = f"scale={width}:{height}"
+        self.dimensions = (width, height)
+        if isinstance(request, ResizeRequest) and request.mode == "pad":
+            filters += f",pad={request.width}:{request.height}:(ow-iw)/2:(oh-ih)/2:color=black"
+            self.dimensions = box
+        return filters + ",setsar=1"
 
     def arguments(self) -> tuple[list[str], list[str], str]:
         request = self.request
@@ -247,14 +353,20 @@ class Encoding:
         if self.audio:
             args.extend(["-map", f"0:{self.audio['index']}"])
         if isinstance(request, ThumbnailRequest):
-            args.extend(["-vf", fit(self.video, 1280, 1280), "-frames:v", "1", "-c:v", "mjpeg",
+            args.extend(["-vf", self.scale("thumbnail"), "-frames:v", "1", "-c:v", "mjpeg",
                          "-f", "image2", "-update", "1"])
             return args, ["mjpeg"], "jpeg_pipe"
         if isinstance(request, ConvertAudioRequest):
             audio, codec = audio_args(request.profile, self.audio, extract=isinstance(request, ExtractAudioRequest))
             return args + audio, [codec], request.profile.split("_")[0]
+        if isinstance(request, RemuxRequest):
+            codecs = ["h264", "aac"] if self.audio else ["h264"]
+            return args + ["-c", "copy", "-movflags", "+faststart", "-f", "mp4"], codecs, "mp4"
+        if isinstance(request, TrimRequest) and not self.video:
+            return args + ["-c:a", "pcm_s16le", "-ar", "48000", "-f", "wav"], ["pcm_s16le"], "wav"
 
-        video, codec, container = video_args(request.profile, self.video)
+        profile = "mp4_playback" if isinstance(request, (TrimRequest, ResizeRequest)) else request.profile
+        video, codec, container = video_args(profile, self.scale(profile))
         args.extend(video)
         codecs.append(codec)
         if self.audio:
@@ -262,6 +374,29 @@ class Encoding:
             args.extend(["-c:a", audio_codec, "-b:a", bitrate, "-ar", "48000", "-ac", "2"])
             codecs.append(audio_codec)
         return args, codecs, container
+
+    def verify(self, artifact: dict, codecs: list[str], container: str) -> None:
+        streams = artifact["streams"]
+        if ([stream["codec"] for stream in streams] != codecs
+                or container not in (artifact["container"] or "").split(",")
+                or artifact["chapter_ids"]
+                or any(stream["type"] == "subtitle" for stream in streams)):
+            raise native_failure("The staged artifact does not match the requested profile.")
+        if self.dimensions and (streams[0]["width"], streams[0]["height"]) != self.dimensions:
+            raise native_failure("The staged video has unexpected dimensions.")
+        if isinstance(self.request, RemuxRequest):
+            def geometry(video: dict) -> tuple:
+                return (video["width"], video["height"],
+                        fraction(video["sample_aspect_ratio"]) or 1,
+                        (video["rotation_degrees"] or 0) % 360)
+
+            if geometry(streams[0]) != geometry(self.video):
+                raise native_failure("Stream copy changed the video geometry.")
+            if self.audio and any(streams[1][field] != self.audio[field] for field in ("channels", "sample_rate")):
+                raise native_failure("Stream copy changed the audio parameters.")
+            duration = artifact["duration_seconds"]
+            if duration is None or not 0 < duration <= MAX_SECONDS:
+                raise native_failure("The copied media has no usable duration or exceeds the duration limit.")
 
 
 def preflight(source: Path, input_root: Path, output: Path | None, output_parent: LocalFile | None,
@@ -280,7 +415,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
             request: WriteRequest, media: dict, budget: int) -> dict:
     if budget <= 0:
         raise native_failure("The call reached its output size limit.")
-    encoding = Encoding(request, media)
+    encoding = Encoding(request, media, output.suffix.lower())
     args, codecs, container = encoding.arguments()
     with tempfile.TemporaryDirectory(prefix=".ffmpeg-mcp-", dir=parent.path) as directory:
         stage = LocalFile(Path(directory) / ("artifact" + output.suffix), parent.fds)
@@ -293,10 +428,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
         if not 0 < size < budget:
             raise native_failure("The staged artifact is empty or reached the output size limit.")
         artifact = describe(native.probe(stage))
-        streams = artifact["streams"]
-        if ([stream["codec"] for stream in streams] != codecs
-                or container not in (artifact["container"] or "").split(",")):
-            raise native_failure("The staged artifact does not match the requested profile.")
+        encoding.verify(artifact, codecs, container)
         try:
             os.link(stage.path, parent.path / output.name)
         except FileExistsError:
@@ -308,7 +440,8 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
             ) if stream is not None},
             "discarded_subtitle_indices": [stream["index"] for stream in media["streams"] if stream["type"] == "subtitle"],
             "discarded_chapter_ids": media["chapter_ids"],
-            **({"requested": encoding.time_request} if encoding.time_request else {}),
+            **({"requested": encoding.time_request or encoding.geometry_request}
+               if encoding.time_request or encoding.geometry_request else {}),
         }
 
 
@@ -325,14 +458,13 @@ def run(request: ProbeRequest) -> dict:
     if isinstance(request, WriteRequest):
         output_root = root("FFMPEG_MCP_OUTPUT_ROOT")
         output = local_path(request.output, output_root)
-        profile = "thumbnail" if isinstance(request, ThumbnailRequest) else request.profile
-        suffix = EXTENSIONS[profile]
+        suffixes = output_suffixes(request)
         if batch:
             output_dir = resolve(output, output_root)
-            outputs = [output_dir / (source.stem + suffix) for source in sources]
+            outputs = [output_dir / (source.stem + suffixes[0]) for source in sources]
         else:
-            if output == output_root or output.suffix.lower() != suffix or request.output.endswith(("/", "\\")):
-                raise invalid(f"Use an output file with the {suffix} extension.")
+            if output == output_root or output.suffix.lower() not in suffixes or request.output.endswith(("/", "\\")):
+                raise invalid(f"Use an output file with the {' or '.join(suffixes)} extension.")
             output_dir = resolve(output.parent, output_root)
             outputs = [output_dir / output.name]
         parent = pinned(output_dir, directory=True)

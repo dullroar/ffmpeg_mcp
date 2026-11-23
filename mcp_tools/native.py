@@ -49,14 +49,15 @@ class Native:
             raise native_failure("ffprobe returned invalid JSON.") from None
 
     def encode(self, source: LocalFile, target: LocalFile, args: list[str], seek: float,
-               duration: float, output_budget: int) -> None:
+               duration: float | None, output_budget: int) -> None:
         before_input = ["-ss", fixed_seconds(seek)] if seek else []
+        time_limit = ["-t", fixed_seconds(duration)] if duration is not None else []
         output_limit = ["-fs", str(output_budget)] if os.name != "posix" else []
         self.run("ffmpeg", [
             "-v", "error", "-xerror", "-nostdin", "-n", *MEMORY_OPTIONS,
             *INPUT_OPTIONS, "-threads", "1", *before_input, "-i", str(source.path),
             "-filter_threads", "1", "-map_metadata", "-1", "-map_chapters", "-1",
-            "-sn", "-dn", "-threads", "1", "-t", fixed_seconds(duration),
+            "-sn", "-dn", "-threads", "1", *time_limit,
             *output_limit, *args, str(target.path),
         ], (*source.fds, *target.fds), file_limit=output_budget)
 

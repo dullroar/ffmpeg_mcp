@@ -65,7 +65,7 @@ class StdioTest(unittest.TestCase):
                     self.assertEqual({tool.name for tool in tools.tools}, {
                         "compress_video", "convert_audio", "convert_video",
                         "extract_audio", "generate_thumbnail",
-                        "probe",
+                        "probe", "trim_media", "resize_video", "remux_video",
                     })
                     rejected = await session.call_tool("convert_audio", {
                         "input": str(source),
