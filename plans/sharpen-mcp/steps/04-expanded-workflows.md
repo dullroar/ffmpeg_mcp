@@ -23,6 +23,20 @@ Implement the Expanded rows of the [catalog](../catalog.md) as distinct bounded 
 
 If a pinned backend lacks a capability, record the actual failing probe and safe alternatives. Block or obtain a documented disposition before claiming the row complete. Never expose a raw backend argument as an escape hatch. Keep documented backend capabilities true of the shipped Docker image.
 
+## Verification
+
+- The unchanged Docker gate passed all 22 tests with networking disabled.
+  Context and whitespace checks passed.
+- MCP stdio tests exercised all nine expanded tools. They checked clip order,
+  mixed-size normalization, display rotation, contact-sheet samples, text cue
+  timing, and a visible change from burned captions.
+- The tests measured loudness, compared decoded channel samples, and checked
+  waveform ranges and silence trimming. They also checked repeated outputs,
+  the shared output budget, and rollback on a split output collision.
+- The initial concat probe failed on non-monotonic AAC DTS at a clip boundary.
+  The generated manifest now gives the priming packet one frame of space.
+  The copy fixture passes with its original codecs and clip order.
+
 ## Resume notes
 
-Pending.
+None.

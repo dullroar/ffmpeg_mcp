@@ -52,6 +52,9 @@ class ToolContractTest(unittest.TestCase):
         self.assertEqual(set(tools), {
             "probe", "convert_video", "convert_audio", "extract_audio",
             "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
+            "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
+            "extract_subtitles", "burn_subtitles", "split_audio_channels",
+            "create_waveform", "trim_silence",
         })
         for schema in tools.values():
             self.assertIs(schema["additionalProperties"], False)

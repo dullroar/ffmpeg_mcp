@@ -66,6 +66,9 @@ class StdioTest(unittest.TestCase):
                         "compress_video", "convert_audio", "convert_video",
                         "extract_audio", "generate_thumbnail",
                         "probe", "trim_media", "resize_video", "remux_video",
+                        "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
+                        "extract_subtitles", "burn_subtitles", "split_audio_channels",
+                        "create_waveform", "trim_silence",
                     })
                     rejected = await session.call_tool("convert_audio", {
                         "input": str(source),

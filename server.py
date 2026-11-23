@@ -8,10 +8,11 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
-from mcp_tools import workflows
+from mcp_tools import expanded, workflows
 from mcp_tools.paths import ToolError
 
 slots = BoundedSemaphore(2)
+TOOLS = workflows.TOOLS | expanded.TOOLS
 
 
 def error_result(error: ToolError) -> CallToolResult:
@@ -26,13 +27,13 @@ class MediaServer(FastMCP):
     async def list_tools(self) -> list[Tool]:
         return [
             Tool(name=name, description=description, inputSchema=model.model_json_schema())
-            for name, (model, description) in workflows.TOOLS.items()
+            for name, (model, description) in TOOLS.items()
         ]
 
     async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
-        if name not in workflows.TOOLS:
+        if name not in TOOLS:
             return error_result(ToolError("unsupported_capability", "The requested tool is unavailable."))
-        model, _ = workflows.TOOLS[name]
+        model, _ = TOOLS[name]
         try:
             request = model.model_validate(arguments)
         except ValidationError:
@@ -41,7 +42,8 @@ class MediaServer(FastMCP):
         if not slots.acquire(blocking=False):
             return error_result(ToolError("conflict", "Both media jobs are busy. Retry later."))
         try:
-            result = await anyio.to_thread.run_sync(workflows.run, request)
+            run = expanded.run if name in expanded.TOOLS else workflows.run
+            result = await anyio.to_thread.run_sync(run, request)
         except ToolError as error:
             return error_result(error)
         finally:

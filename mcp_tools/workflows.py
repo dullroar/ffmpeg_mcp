@@ -25,9 +25,11 @@ AudioProfile = Literal["flac_lossless", "mp3_podcast"]
 EvenDimension = Annotated[int, Field(ge=64, le=1920, multiple_of=2)]
 
 
-class ProbeRequest(BaseModel):
+class ToolRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
+
+class ProbeRequest(ToolRequest):
     input: PathText
 
 
@@ -143,6 +145,12 @@ def display_size(width: int, height: int, sar: str | None,
     return display_width, Fraction(height)
 
 
+def video_geometry(video: dict) -> tuple:
+    return (video["width"], video["height"],
+            fraction(video["sample_aspect_ratio"]) or 1,
+            (video["rotation_degrees"] or 0) % 360)
+
+
 def describe_stream(stream: dict) -> dict:
     kind = stream["codec_type"]
     disposition = stream.get("disposition", {})
@@ -235,7 +243,7 @@ def fit(stream: dict, width: int, height: int, *, upscale: bool = False) -> tupl
             max(2, even(display_height * factor / 2) * 2))
 
 
-def video_args(profile: str, scale: str) -> tuple[list[str], str, str]:
+def video_args(profile: str, scale: str | None) -> tuple[list[str], str, str]:
     if profile == "mpeg2_ps":
         return [
             "-vf", scale, "-r", "25", "-c:v", "mpeg2video", "-b:v", "2M",
@@ -243,7 +251,7 @@ def video_args(profile: str, scale: str) -> tuple[list[str], str, str]:
         ], "mpeg2video", "mpeg"
     crf = "28" if profile == "mp4_share" else "20"
     return [
-        "-vf", scale, "-c:v", "libx264", "-preset", "medium", "-crf", crf,
+        *(["-vf", scale] if scale else []), "-c:v", "libx264", "-preset", "medium", "-crf", crf,
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4",
     ], "h264", "mp4"
 
@@ -385,12 +393,7 @@ class Encoding:
         if self.dimensions and (streams[0]["width"], streams[0]["height"]) != self.dimensions:
             raise native_failure("The staged video has unexpected dimensions.")
         if isinstance(self.request, RemuxRequest):
-            def geometry(video: dict) -> tuple:
-                return (video["width"], video["height"],
-                        fraction(video["sample_aspect_ratio"]) or 1,
-                        (video["rotation_degrees"] or 0) % 360)
-
-            if geometry(streams[0]) != geometry(self.video):
+            if video_geometry(streams[0]) != video_geometry(self.video):
                 raise native_failure("Stream copy changed the video geometry.")
             if self.audio and any(streams[1][field] != self.audio[field] for field in ("channels", "sample_rate")):
                 raise native_failure("Stream copy changed the audio parameters.")
