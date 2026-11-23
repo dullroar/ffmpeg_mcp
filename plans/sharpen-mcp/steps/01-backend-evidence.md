@@ -1,6 +1,6 @@
 ---
 id: 01-backend-evidence
-status: pending
+status: done
 depends_on: []
 touches:
   - docs/backend-notes.md
@@ -9,7 +9,9 @@ touches:
 lane: none
 requirements: [R1]
 gate: test -s docs/backend-notes.md && python3 scripts/check_context.py && git diff --check
-evidence: ""
+evidence: gate passed 2026-11-23 (driver-verified)
+claimed_by: codex cli-default
+claimed_at: "2026-11-23T03:25:02Z"
 ---
 
 # Verify the backend capabilities
