@@ -17,12 +17,17 @@ MAX_OUTPUT_BYTES = 512 << 20
 MAX_CAPTURE_BYTES = 1 << 20
 MAX_PIXELS = 3840 * 2160
 MEMORY_OPTIONS = ["-max_alloc", str(128 << 20)]
-INPUT_OPTIONS = [
-    "-protocol_whitelist", "file",
-    "-format_whitelist", "avi,mov,matroska,webm,mpeg,mpegts,wav,flac,mp3,aac,ogg,jpeg_pipe",
+MEDIA_FORMATS = "avi,mov,matroska,webm,mpeg,mpegts,wav,flac,mp3,aac,ogg,jpeg_pipe"
+INPUT_LIMITS = [
     "-max_streams", "32", "-max_pixels", str(MAX_PIXELS),
     "-probesize", str(5 << 20), "-analyzeduration", "5000000",
 ]
+INPUT_OPTIONS = ["-protocol_whitelist", "file", "-format_whitelist", MEDIA_FORMATS, *INPUT_LIMITS]
+ENCODE_OPTIONS = [
+    "-v", "error", "-xerror", "-nostdin", "-n", *MEMORY_OPTIONS,
+    "-filter_threads", "1", "-filter_complex_threads", "1",
+]
+OUTPUT_OPTIONS = ["-map_metadata", "-1", "-map_chapters", "-1", "-threads", "1"]
 
 
 def native_failure(message: str) -> ToolError:
@@ -37,10 +42,12 @@ class Native:
     def __init__(self):
         self.deadline = monotonic() + MAX_JOB_SECONDS
 
-    def probe(self, source: LocalFile) -> dict:
+    def probe(self, source: LocalFile, *, formats: str | None = None, hashes: bool = False) -> dict:
         output = self.run("ffprobe", [
-            "-v", "error", *MEMORY_OPTIONS, *INPUT_OPTIONS, "-threads", "1", "-of", "json",
+            "-v", "error", *MEMORY_OPTIONS, "-protocol_whitelist", "file",
+            "-format_whitelist", formats or MEDIA_FORMATS, *INPUT_LIMITS, "-threads", "1", "-of", "json",
             "-show_format", "-show_streams", "-show_chapters",
+            *(["-show_data_hash", "sha256"] if hashes else []),
             "-i", str(source.path),
         ], source.fds)
         try:
@@ -54,15 +61,14 @@ class Native:
         time_limit = ["-t", fixed_seconds(duration)] if duration is not None else []
         output_limit = ["-fs", str(output_budget)] if os.name != "posix" else []
         self.run("ffmpeg", [
-            "-v", "error", "-xerror", "-nostdin", "-n", *MEMORY_OPTIONS,
+            *ENCODE_OPTIONS,
             *INPUT_OPTIONS, "-threads", "1", *before_input, "-i", str(source.path),
-            "-filter_threads", "1", "-map_metadata", "-1", "-map_chapters", "-1",
-            "-sn", "-dn", "-threads", "1", *time_limit,
+            *OUTPUT_OPTIONS, "-sn", "-dn", *time_limit,
             *output_limit, *args, str(target.path),
         ], (*source.fds, *target.fds), file_limit=output_budget)
 
     def run(self, executable: str, args: list[str], fds: tuple[int, ...],
-            *, file_limit: int | None = None) -> bytes:
+            *, file_limit: int | None = None, cwd: Path | None = None) -> bytes:
         timeout = min(30 if executable == "ffprobe" else MAX_JOB_SECONDS,
                       self.deadline - monotonic())
         if timeout <= 0:
@@ -89,7 +95,7 @@ class Native:
         environment.pop("FFREPORT", None)
         try:
             with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=stderr, env=environment, **options) as process:
+                                  stderr=stderr, env=environment, cwd=cwd, **options) as process:
                 reader = Thread(target=read_output)
                 reader.start()
                 try:

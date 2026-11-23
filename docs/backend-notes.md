@@ -128,6 +128,23 @@ to keep the corpus small.
 | `create_waveform` | Optional audio index, `start_seconds=0`, optional `duration_seconds` up to 60. Integer width 160–1920 and height 64–480, defaults 640×160 | Apply the range before showwavespic. Use one composite waveform and fixed PNG encoding, with no caller filter settings. Verify one image and exact dimensions. |
 | `trim_silence` | Optional audio index, `edges=both\|leading\|trailing` default both. At most 60 s input | Use silenceremove with -45 dBFS start threshold and 20 ms minimum activity. For trailing trim, reverse and apply the leading trim, then reverse again. Preserve interior pauses. Reject all-silent output. Return original and final duration and removed duration. |
 
+## Expanded workflow details
+
+- Pass the ordered paths as the `input` array for `join_clips`. Copy mode
+  requires matching stream order, selected codec configuration, time bases,
+  and display metadata. The concat manifest adds one AAC frame at each
+  boundary with audio to give the next clip's priming packet room. This can
+  add a small gap. Use normalize mode when the copy preflight fails or when
+  each clip needs a common display size or audio layout.
+- For `split_audio_channels` with `mode="split"`, an `output` of
+  `channels.wav` writes `channels-left.wav` and `channels-right.wav`.
+  The response lists the left artifact first. The service checks both files
+  before publication and removes its first file if the second path collides.
+  With `mode="mono"`, the service writes the requested path.
+- For `burn_subtitles`, the `subtitles` argument names the separate local
+  SRT file. For `create_waveform`, omitting `duration_seconds` processes
+  up to the first 60 seconds after `start_seconds`.
+
 ## Measurements and limits
 
 - Legacy PS began at about 0.53 s in the container clock. ffprobe reported
