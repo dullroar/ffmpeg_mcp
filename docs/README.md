@@ -7,3 +7,4 @@ Edit this index by hand. Add one line each time you add a file.
 | --- | --- |
 | [Architecture premises](./design/README.md) | Read when you change project design, boundaries or dependencies, or before you simplify a design choice. |
 | [ralph-looper guide](https://github.com/dullroar/ralph-looper#readme) | Read when you run a plan with Ralph. |
+| [FFmpeg backend evidence](./backend-notes.md) | Read when you select a media profile, implement a catalog tool, or reproduce native backend checks. |
