@@ -51,7 +51,10 @@ class StdioTest(unittest.TestCase):
             }])
 
     async def convert_audio(self, source: Path, output: Path):
-        server = StdioServerParameters(command=sys.executable, args=[str(SERVER)])
+        server = StdioServerParameters(command=sys.executable, args=[str(SERVER)], env={
+            "FFMPEG_MCP_INPUT_ROOT": str(source.parent),
+            "FFMPEG_MCP_OUTPUT_ROOT": str(output.parent),
+        })
         with anyio.fail_after(30):
             async with stdio_client(server) as (reader, writer):
                 async with ClientSession(
@@ -61,13 +64,22 @@ class StdioTest(unittest.TestCase):
                     tools = await session.list_tools()
                     self.assertEqual({tool.name for tool in tools.tools}, {
                         "compress_video", "convert_audio", "convert_video",
-                        "extract_audio", "ffmpeg_passthrough", "generate_thumbnail",
+                        "extract_audio", "generate_thumbnail",
                         "probe",
                     })
-                    result = await session.call_tool("convert_audio", {
+                    rejected = await session.call_tool("convert_audio", {
                         "input": str(source),
                         "output": str(output),
                         "output_format": "flac",
                     })
+                    self.assertTrue(rejected.isError, rejected.content)
+                    self.assertEqual(rejected.structuredContent["error"]["code"], "invalid_input")
+                    self.assertFalse(output.exists())
+                    result = await session.call_tool("convert_audio", {
+                        "input": str(source),
+                        "output": str(output),
+                        "profile": "flac_lossless",
+                    })
                     self.assertFalse(result.isError, result.content)
+                    self.assertEqual(result.structuredContent["output"], output.name)
                     self.assertTrue(output.is_file(), result.content)
