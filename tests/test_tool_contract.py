@@ -51,7 +51,7 @@ class ToolContractTest(unittest.TestCase):
         tools = {tool.name: tool.inputSchema for tool in anyio.run(mcp.list_tools)}
         self.assertEqual(set(tools), {
             "probe", "convert_video", "convert_audio", "extract_audio",
-            "generate_thumbnail", "compress_video",
+            "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
         })
         for schema in tools.values():
             self.assertIs(schema["additionalProperties"], False)
@@ -84,6 +84,17 @@ class ToolContractTest(unittest.TestCase):
                     self.error(self.call("generate_thumbnail", {
                         "input": "source.wav", "output": "thumb.jpg", "timestamp_seconds": seconds,
                     }), "invalid_input")
+            base = {"input": "source.wav", "output": "target.mp4"}
+            for dimensions in ({"width": 65}, {"width": "1280"}, {"height": 62},
+                               {"width": 1920, "height": 1920}, {"mode": "stretch"}):
+                with self.subTest(dimensions=dimensions):
+                    self.error(self.call("resize_video", base | dimensions), "invalid_input")
+            self.error(self.call("trim_media", base | {"start_seconds": 1, "end_seconds": 1}),
+                       "invalid_input")
+            self.error(self.call("extract_audio", base | {"output": "target.flac",
+                                                          "start_seconds": 1799, "duration_seconds": 2}),
+                       "invalid_input")
+            self.error(self.call("remux_video", base | {"start_seconds": 1}), "invalid_input")
             self.error(self.call("ffmpeg_passthrough", {"args": []}), "unsupported_capability")
 
     def test_escaping_links_and_conflicts_never_reach_native(self):
