@@ -1,6 +1,6 @@
 ---
 id: 02-tool-boundary
-status: pending
+status: done
 depends_on: [01-backend-evidence]
 touches:
   - server.py
@@ -16,7 +16,9 @@ touches:
 lane: none
 requirements: [R2]
 gate: test -s tests/test_tool_contract.py && bash scripts/test_docker.sh && python3 scripts/check_context.py && git diff --check
-evidence: ""
+evidence: gate passed 2026-11-23 (driver-verified)
+claimed_by: codex cli-default
+claimed_at: "2026-11-23T03:32:59Z"
 ---
 
 # Enforce the FastMCP tool boundary
