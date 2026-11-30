@@ -47,4 +47,5 @@ htmlcov/
 .env.local
 
 # LLMs
-.claude/
+.claude/*
+!.claude/skills/
