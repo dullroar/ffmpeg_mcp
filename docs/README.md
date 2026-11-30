@@ -8,3 +8,4 @@ Edit this index by hand. Add one line each time you add a file.
 | [Architecture premises](./design/README.md) | Read when you change project design, boundaries or dependencies, or before you simplify a design choice. |
 | [Controls adoption](./controls-adoption.md) | Read when you change, run or roll back the pinned deterministic-controls library, the shim or the secret guard. |
 | [ralph-looper guide](https://github.com/dullroar/ralph-looper#readme) | Read when you run a plan with Ralph. |
+| [prit.md](./prit.md) | The `/prit` skill: commit check, push, PR, merge and cleanup in five scripts. |
