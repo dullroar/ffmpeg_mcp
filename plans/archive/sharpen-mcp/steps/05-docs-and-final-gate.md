@@ -1,6 +1,6 @@
 ---
 id: 05-docs-and-final-gate
-status: pending
+status: done
 depends_on: [04-expanded-workflows]
 touches:
   - README.md
@@ -11,7 +11,9 @@ touches:
 lane: none
 requirements: [R5]
 gate: test -s docs/tool-reference.md && bash scripts/test_docker.sh && python3 scripts/check_context.py && git diff --check
-evidence: ""
+evidence: gate passed 2026-11-23 (driver-verified)
+claimed_by: codex cli-default
+claimed_at: "2026-11-23T13:35:38Z"
 ---
 
 # Write the user guide and run the full gate
@@ -24,6 +26,30 @@ Put this copy-ready paragraph in a fenced consuming-project `AGENTS.md` snippet:
 
 Explain when to prefer this server for its domain. Show how typed repeatable operations reduce model-side trial and error. Confirm the live MCP schemas match the guide. Run the full gate from the integrated worktree. Record UTC date, command, backend versions, test counts, and results in the step body before setting it done.
 
+## Verification
+
+- On 2026-11-23 UTC, this integrated gate exited 0.
+
+  ```sh
+  test -s docs/tool-reference.md && bash scripts/test_docker.sh && python3 scripts/check_context.py && git diff --check
+  ```
+
+- The offline Docker suite passed 22 tests. It checked real stdio discovery,
+  rejection paths, and measured native outputs. The context index, plan,
+  link, secret, and whitespace checks passed.
+- In Docker, FFmpeg and ffprobe were `5.1.9-0+deb12u1` and Python was
+  `3.12.16`. On the Linux host, FFmpeg and ffprobe were `6.1.1-3ubuntu5`
+  and Python was `3.12.3`. Both used MCP `1.30.0` and Pydantic `2.14.4`.
+- The documented host and Docker commands started MCP over stdio. Both
+  reported the same 18 closed input schemas. Tool names, required fields,
+  and defaults matched the guide. All 18 reference examples met the live
+  schemas. On each backend, the three README requests produced MPEG-2 and
+  MP2 in an MPEG program stream, a FLAC excerpt within 25 ms of 0.8 seconds,
+  and a 480×180 PNG contact sheet.
+- The older architecture premise about passthrough predates the retirement
+  in step 02 and is outside this step's file list. The tool reference
+  describes the current interface.
+
 ## Resume notes
 
-Pending.
+None.

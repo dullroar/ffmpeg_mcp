@@ -1,6 +1,6 @@
 ---
 id: 01-backend-evidence
-status: pending
+status: done
 depends_on: []
 touches:
   - docs/backend-notes.md
@@ -9,7 +9,9 @@ touches:
 lane: none
 requirements: [R1]
 gate: test -s docs/backend-notes.md && python3 scripts/check_context.py && git diff --check
-evidence: ""
+evidence: gate passed 2026-11-23 (driver-verified)
+claimed_by: codex cli-default
+claimed_at: "2026-11-23T03:25:02Z"
 ---
 
 # Verify the backend capabilities
@@ -24,6 +26,22 @@ Prioritize profile compatibility, stream selection, seek semantics, and the meas
 
 Write the results to `docs/backend-notes.md` and link it from `docs/README.md`. Record the exact commands and results for successful and unsupported cases.
 
+## Verification
+
+- Base commit `30a212a`. Checks ran on 2026-11-22.
+- Reviewed the installed FFmpeg 6.1.1 man pages and the upstream manual sections
+  listed in [the backend notes](../../../../docs/backend-notes.md#builds-and-sources).
+- `docker build -t ffmpeg-mcp-backend-evidence:01 .` exited 0. The rebuilt image
+  used Debian FFmpeg and ffprobe `5.1.9-0+deb12u1`.
+- The [probe recipe](../../../../docs/backend-notes.md#reproduce-the-probes) exited
+  0 in that image with `--network none` and on the FFmpeg 6.1.1 Ubuntu host.
+  In Docker, AVI to MPEG-2 program stream gave 75 frames at 25 fps with MP2
+  audio. Accurate trim gave 0.800 s. The copy kept a keyframe at -0.400 s.
+  SubRip, WebVTT and mov_text preserved cue text within the stated tolerance.
+  The three unsupported native combinations each exited 1. The thumbnail
+  command outside the time range exited 0 and made no file.
+- The step gate exited 0. The context index, plan, link and secret checks passed.
+
 ## Resume notes
 
-Pending.
+None.

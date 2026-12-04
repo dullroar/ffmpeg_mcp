@@ -1,0 +1,215 @@
+"""Test validation, bounded dispatch and publishing at the tool boundary."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+from time import monotonic
+from unittest.mock import patch
+
+import anyio
+
+from mcp_tools import native, paths, workflows
+from server import mcp
+
+
+class ToolContractTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.inputs = self.base / "in"
+        self.outputs = self.base / "out"
+        self.inputs.mkdir()
+        self.outputs.mkdir()
+        environment = patch.dict("os.environ", {
+            "FFMPEG_MCP_INPUT_ROOT": str(self.inputs),
+            "FFMPEG_MCP_OUTPUT_ROOT": str(self.outputs),
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.source = self.inputs / "source.wav"
+        self.write_wave(self.source)
+
+    @staticmethod
+    def write_wave(path):
+        with wave.open(str(path), "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", ""))
+            audio.writeframes(b"\0\0" * 800)
+
+    @staticmethod
+    def call(tool, arguments):
+        return anyio.run(mcp.call_tool, tool, arguments)
+
+    def error(self, result, code):
+        self.assertTrue(result.isError, result)
+        self.assertEqual(result.structuredContent["error"]["code"], code)
+
+    def test_discovery_has_flat_closed_schemas(self):
+        tools = {tool.name: tool.inputSchema for tool in anyio.run(mcp.list_tools)}
+        self.assertEqual(set(tools), {
+            "probe", "convert_video", "convert_audio", "extract_audio",
+            "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
+            "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
+            "extract_subtitles", "burn_subtitles", "split_audio_channels",
+            "create_waveform", "trim_silence",
+        })
+        for schema in tools.values():
+            self.assertIs(schema["additionalProperties"], False)
+        self.assertEqual(
+            tools["convert_video"]["properties"]["profile"]["enum"],
+            ["mp4_playback", "mpeg2_ps"],
+        )
+        self.assertEqual(
+            tools["generate_thumbnail"]["required"], ["input", "output", "timestamp_seconds"],
+        )
+        self.assertEqual(
+            tools["extract_audio"]["properties"]["start_seconds"]["maximum"], 1800,
+        )
+
+    def test_bad_arguments_never_reach_native(self):
+        base = {"input": "source.wav", "output": "target.flac"}
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            for extra in (
+                {"args": ["-i", "source.wav"]}, {"output_format": "flac"}, {"profile": "mp4"},
+                {"audio_index": "0"}, {"audio_index": True}, {"audio_index": 32},
+                {"input": "https://localhost/source.wav"}, {"input": "file:source.wav"},
+                {"input": "pipe:0"}, {"input": "-i"}, {"input": "source.wav[0]"},
+                {"input": "image%04d.wav"}, {"input": "../in/source.wav"},
+                {"input": str(self.base / "outside.wav")}, {"output": "target.mp3"},
+            ):
+                with self.subTest(extra=extra):
+                    self.error(self.call("convert_audio", base | extra), "invalid_input")
+            for seconds in ("1", True, -1, 1801, float("inf"), float("nan")):
+                with self.subTest(seconds=seconds):
+                    self.error(self.call("generate_thumbnail", {
+                        "input": "source.wav", "output": "thumb.jpg", "timestamp_seconds": seconds,
+                    }), "invalid_input")
+            base = {"input": "source.wav", "output": "target.mp4"}
+            for dimensions in ({"width": 65}, {"width": "1280"}, {"height": 62},
+                               {"width": 1920, "height": 1920}, {"mode": "stretch"}):
+                with self.subTest(dimensions=dimensions):
+                    self.error(self.call("resize_video", base | dimensions), "invalid_input")
+            self.error(self.call("trim_media", base | {"start_seconds": 1, "end_seconds": 1}),
+                       "invalid_input")
+            self.error(self.call("extract_audio", base | {"output": "target.flac",
+                                                          "start_seconds": 1799, "duration_seconds": 2}),
+                       "invalid_input")
+            self.error(self.call("remux_video", base | {"start_seconds": 1}), "invalid_input")
+            self.error(self.call("ffmpeg_passthrough", {"args": []}), "unsupported_capability")
+
+    def test_escaping_links_and_conflicts_never_reach_native(self):
+        outside = self.base / "outside.wav"
+        self.write_wave(outside)
+        (self.inputs / "escape.wav").symlink_to(outside)
+        (self.outputs / "escape").symlink_to(self.base, target_is_directory=True)
+        (self.outputs / "used.flac").symlink_to(self.outputs / "missing.flac")
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            self.error(self.call("probe", {"input": "escape.wav"}), "invalid_input")
+            self.error(self.call("convert_audio", {
+                "input": "source.wav", "output": "escape/target.flac",
+            }), "invalid_input")
+            self.error(self.call("convert_audio", {
+                "input": "source.wav", "output": "used.flac",
+            }), "conflict")
+
+    def test_glob_limit_and_duplicate_destinations(self):
+        self.write_wave(self.inputs / "source.WAV")
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            result = self.call("convert_audio", {"input": "source.*", "output": "."})
+            self.assertEqual([entry["error"]["code"] for entry in result.structuredContent["results"]],
+                             ["conflict", "conflict"])
+            for index in range(paths.MAX_BATCH_FILES):
+                self.write_wave(self.inputs / f"{index}.wav")
+            self.error(self.call("probe", {"input": "*.wav"}), "invalid_input")
+
+    def test_single_glob_match_keeps_batch_shape(self):
+        result = self.call("convert_audio", {"input": "*.wav", "output": "."})
+        self.assertFalse(result.isError, result)
+        [entry] = result.structuredContent["results"]
+        self.assertEqual(entry["output"], "source.flac")
+        self.assertEqual(entry["artifact"]["streams"][0]["codec"], "flac")
+
+    def test_batch_keeps_sorted_outcomes_and_cleans_failed_staging(self):
+        (self.inputs / "first.wav").write_bytes(b"Invalid media")
+        result = self.call("convert_audio", {"input": "*.wav", "output": "."})
+        self.assertFalse(result.isError, result)
+        failed, succeeded = result.structuredContent["results"]
+        self.assertEqual((failed["input"], failed["error"]["code"]), ("first.wav", "native_failure"))
+        self.assertEqual((succeeded["input"], succeeded["output"]), ("source.wav", "source.flac"))
+        self.assertEqual(list(self.outputs.iterdir()), [self.outputs / "source.flac"])
+
+    def test_staging_rejects_failed_native_and_atomic_publish_preserves_collision(self):
+        encode = native.Native.encode
+
+        def fail_after_write(instance, source, stage, *args):
+            stage.path.write_bytes(b"Incomplete media")
+            raise native.native_failure("Synthetic processing failure.")
+
+        def create_racing_output(instance, source, stage, *args):
+            encode(instance, source, stage, *args)
+            (self.outputs / "target.flac").write_bytes(b"Existing output.")
+
+        args = {"input": "source.wav", "output": "target.flac"}
+        with patch.object(native.Native, "encode", fail_after_write):
+            self.error(self.call("convert_audio", args), "native_failure")
+        self.assertEqual(list(self.outputs.iterdir()), [])
+        with patch.object(native.Native, "encode", create_racing_output):
+            self.error(self.call("convert_audio", args), "conflict")
+        self.assertEqual(list(self.outputs.iterdir()), [self.outputs / "target.flac"])
+        self.assertEqual((self.outputs / "target.flac").read_bytes(), b"Existing output.")
+
+    def test_missing_backend_and_subprocess_bounds(self):
+        with patch.object(native.shutil, "which", return_value=None):
+            self.error(self.call("probe", {"input": "source.wav"}), "unsupported_capability")
+        with patch.object(native, "MAX_CAPTURE_BYTES", 128):
+            self.error(self.call("probe", {"input": "source.wav"}), "native_failure")
+        with patch.object(native, "MAX_JOB_SECONDS", 0):
+            self.error(self.call("probe", {"input": "source.wav"}), "native_failure")
+        with patch.object(workflows, "MAX_OUTPUT_BYTES", 128):
+            self.error(self.call("convert_audio", {"input": "source.wav", "output": "target.flac"}),
+                       "native_failure")
+        self.assertEqual(list(self.outputs.iterdir()), [])
+
+    def test_timeout_stops_a_running_child(self):
+        runner = native.Native()
+        runner.deadline = monotonic() + 0.25
+        with patch.object(native.shutil, "which", return_value=sys.executable):
+            with self.assertRaisesRegex(paths.ToolError, "reached its time limit"):
+                runner.run("ffprobe", ["-c", "from time import sleep; sleep(30)"], ())
+
+    def test_external_media_references_are_outside_supported_formats(self):
+        (self.inputs / "list.wav").write_text("ffconcat version 1.0\nfile source.wav\n", encoding="ascii")
+        self.error(self.call("probe", {"input": "list.wav"}), "native_failure")
+
+    def test_video_workflows_produce_the_requested_output_profiles(self):
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",
+            "-i", "color=blue:s=320x180:r=25:d=2", "-f", "lavfi",
+            "-i", "sine=frequency=440:sample_rate=8000:duration=2",
+            "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(self.inputs / "video.avi"),
+        ], check=True, timeout=15)
+        cases = [
+            ("convert_video", "legacy.mpg", {"profile": "mpeg2_ps"}, ["mpeg2video", "mp2"]),
+            ("convert_video", "play.mp4", {}, ["h264", "aac"]),
+            ("compress_video", "share.mp4", {}, ["h264", "aac"]),
+            ("generate_thumbnail", "thumb.jpg", {"timestamp_seconds": 1}, ["mjpeg"]),
+            ("extract_audio", "track.flac", {"start_seconds": 0.5, "duration_seconds": 1}, ["flac"]),
+        ]
+        for tool, output, arguments, codecs in cases:
+            with self.subTest(tool=tool, output=output):
+                result = self.call(tool, {"input": "video.avi", "output": output, **arguments})
+                self.assertFalse(result.isError, result)
+                artifact = result.structuredContent["artifact"]
+                self.assertEqual([stream["codec"] for stream in artifact["streams"]], codecs)
+                self.assertGreater(artifact["size_bytes"], 0)
+                if tool == "extract_audio":
+                    self.assertAlmostEqual(artifact["duration_seconds"], 1, delta=0.01)
+                elif tool == "generate_thumbnail":
+                    self.assertEqual(artifact["streams"][0]["width"], 320)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,9 +1,14 @@
 ---
-gist: "Read when: adding a curated tool, changing ffmpeg_passthrough, or expanding glob/batch handling and output naming."
+gist: "Read when: adding an FFmpeg workflow or changing which tools accept batches."
 ---
 
-# Focused tools plus an explicit passthrough
+# Bounded tools for media workflows
 
-**Decision.** Provide focused tools for common operations and an explicit `ffmpeg_passthrough` escape hatch for advanced native syntax, so the curated API need not grow indefinitely. Input globs are expanded inside the server so one tool call can express batch work, reducing agent-tool chatter while keeping per-file output naming deterministic.
+**Decision.** Expose typed tools with named profiles for common media workflows.
+Expand input globs only in tools that document batch support. Keep per-file
+output naming deterministic. Do not accept arbitrary FFmpeg arguments through
+MCP. The [tool reference](../tool-reference.md#migrate-old-requests) maps
+previous passthrough requests to supported tools.
 
-**Contradicted by.** Pressure to wrap every FFmpeg option as its own parameter.
+**Contradicted by.** Exposing arbitrary FFmpeg flags or adding a parameter for
+every native option.
