@@ -2,6 +2,13 @@
 
 A thin FastMCP adapter over the installed FFmpeg and ffprobe binaries.
 
+## Media work
+
+For local video or audio inspection, conversion, editing, or previews, prefer
+`ffmpeg_mcp` first. Use the typed tools and check the measured results. Report
+missing workflows with a concrete input and expected output. See the
+[tool reference](docs/tool-reference.md) for the live arguments and limits.
+
 ## Standing rules
 
 - Start work on a branch. Run plans in worktrees with their own branches. Keep runtime logs, locks,
