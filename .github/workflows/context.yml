@@ -41,5 +41,7 @@ jobs:
         run: python3 scripts/secret_guard.py --range "$BASE_SHA..$HEAD_SHA"
       - name: Check indexes, plans, links and secrets
         run: python3 scripts/check_context.py
+      - name: Run the plan preflight on all plans
+        run: python3 scripts/plan_preflight.py --all
       - name: Build and test in Docker
         run: bash scripts/test_docker.sh
