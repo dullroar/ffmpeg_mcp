@@ -20,6 +20,8 @@ See the [legacy template](./archive/legacy-template/spec.md) for the previous pl
 
 <!-- BEGIN GENERATED INDEX -->
 
+* [adopt-plan-preflight/plan.md](./adopt-plan-preflight/plan.md)
+  Read me when: you adopt the plan preflight checker in this repository.
 * [for-each-plan/plan.md](./for-each-plan/plan.md)
   Read me when: you want to see the format of a plan. (Template only. Copy this folder to start a plan.)
 
