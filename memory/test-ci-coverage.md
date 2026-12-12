@@ -9,7 +9,7 @@ callers. Reuse read-only fixture metadata once per relevant snapshot or
 isolated worker. Detect changes and validate a new snapshot before reuse.
 Keep mutable inputs, outputs, stages and environments local to each test.
 A seed copy must preserve bytes, selection, cleanup and filtered test runs.
-See the [fixture decision](../plans/test-ci-coverage/records/reuse.md) for the
+See the [fixture decision](../plans/archive/test-ci-coverage/records/reuse.md) for the
 measured no-change decision and its limits.
 
 Before adding an assertion, check its existing owner and boundary. When
@@ -18,7 +18,7 @@ update every affected requirement and gate link. Compare positive and negative
 cases. Preserve independent direct tool, stdio, native output, decoded content,
 time and duration, bounds, artifact, rollback and overwrite evidence. A codec
 match alone does not prove a decoded-content or transport contract. See the
-[assertion review](../plans/test-ci-coverage/records/assertions.md).
+[assertion review](../plans/archive/test-ci-coverage/records/assertions.md).
 
 Run `bash scripts/test_docker.sh` from the checkout root for the full suite.
 It builds the image and runs tests and context checks with the network disabled.
@@ -34,4 +34,4 @@ host conditions. Use the project dependency requirements and synthetic
 fixtures. In the recorded WSL sandbox, MCP stdio initialization timed out;
 the same test passed outside that sandbox. Distinguish transport limits from
 application failures and record both contexts. Do not skip a protected check.
-See the [baseline](../plans/test-ci-coverage/records/baseline.md).
+See the [baseline](../plans/archive/test-ci-coverage/records/baseline.md).
