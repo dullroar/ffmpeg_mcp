@@ -20,3 +20,15 @@ The 0.19-second median improvement is 2.7% of this focused run and less than 1% 
 ## Trace and validation
 
 The baseline records 100 FFmpeg and 132 ffprobe launches for the full suite, including subprocesses across stdio. The candidate would remove only the two setup launches proven above. Test result artifacts remain per-test; shared input copies do not prove production probe reuse. No shared metadata parser or validated snapshot exists in these fixture paths. The exact timing and fixture-probe logs are outside Git.
+
+## Probe ownership and scope of the decision
+
+The 132 native probe launches are a suite-wide count. It includes prerequisite source probes, inspection of independently generated outputs, and native assertions. The following representative repeats were traced before deciding which setup to reuse.
+
+| Calls | Arguments and lifetime | Decision |
+| --- | --- | --- |
+| The two `portrait.mp4` entries in the rotation test's copy join | Both request JSON and stream hashes. `expanded.run` pins each logical input separately, then uses each result for the ordered join and duration and stream checks. The two entries account for two of the six observed hash probes. The other four are the two different inputs in the successful copy and the two different inputs in the incompatible-copy case. | Equal names in this synthetic invocation demonstrate repetition in the fixture. The production interface permits input files to change and gives each logical source its own held file. Reuse across these inputs would require an explicit stability contract. Keep the per-input validation and repeated position. |
+| Source probes for `old.avi` in the core conversion and compression calls | They happen in separate requests. `workflows.run` checks the source, opens it for each request and validates the resulting duration and stream data. These test fixtures are stable, while callers may reuse a path for revised material. | Preserve validation for each request. Sharing a test fixture does not remove the need to verify this production boundary. |
+| Output probes for the same profile or suffix | `workflows.publish` and `expanded.Job` inspect a new staging artifact before accepting or publishing it. The artifact is distinct even if source, profile, or suffix match. The independent test-level probes then check the actual returned files. | Retain both the production acceptance check and independent output assertions. |
+
+The operator selected the two synthetic generators as the largest equivalent repeat established in the fixture setup under the current scope. The effect measured here applies to those generators. Native launches were classified, and the traced examples distinguish validation and separate artifacts from reusable setup. Per-probe latency and a complete ranking of all native work were not measured. No conclusion is made about the performance potential of a separately specified production snapshot contract.
