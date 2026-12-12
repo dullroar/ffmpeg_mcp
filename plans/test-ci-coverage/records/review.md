@@ -1,18 +1,7 @@
-# Independent review decision
+# Review decision record
 
-Status: pending. No independent review result is recorded yet.
+A fresh read-only Terra reviewer examined the complete patch from base `1a56c495f16ae438cf2fbc153d8b40cb58418015` to fixed head `ad3db25473cb3f8589d28b963c8b799de6ff932b`. The scope covered the approved requirements, synthetic reuse experiment, existing assertion ownership, template rules and hosted and local gates. The review used source and scratch evidence without access to real media or publication credentials.
 
-- Original baseline: `1a56c495f16ae438cf2fbc153d8b40cb58418015`.
-- Step 02 head: `2b290b07d609e096e1ac273c328a59db0b316449`.
-- Scope: test and CI coverage plan, baseline and no-change evidence, and the
-  step 03 guidance patch. Freeze the complete candidate before review and
-  record its exact revision or immutable snapshot here.
-- Findings and repairs: pending.
-- Unresolved items: independent read-only review and its checks are pending.
-- Checks skipped: the fresh review has not yet run. Hosted candidate checks
-  belong to the final verification step.
+The operator accepted one finding. The fixture timing did not yet show that the selected generators were the highest-cost eligible repeats. The second review at `f35bdfbfe93af2d741cb688bae4d0cc9edb58426` accepted the trace of separately validated input and output probes and retained the request for a measured ranking. The third review at `dcd15394a89b388a49bf3c89d958a0f9b7c9ae07` verified the six varied-order measurements and confirmed the two highest-cost groups were in the focused reuse experiment. See [reuse](reuse.md) for the ranking and [assertions](assertions.md) for retained tests. The operator closed the finding after that review. No additional material issues arose.
 
-The reviewer must use the repository rules and read-only review skill, the
-plan and its acceptance conditions, the exact patch and evidence. Record each
-material finding, decision, repair and verification. Carry decisions forward
-across bounded rounds. Do not publish a review from this workflow.
+The ranking covers the identified equivalent setup repeats. It leaves production probes and every test in place. The reviewer did not run tests, benchmark processes or make network requests. The operator records full gate outcomes and host verification in [step 04](../steps/04-verify.md).

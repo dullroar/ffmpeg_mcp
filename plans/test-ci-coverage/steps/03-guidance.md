@@ -1,6 +1,6 @@
 ---
 id: 03-guidance
-status: pending
+status: done
 depends_on: [02-reuse]
 touches:
   - "AGENTS.md"
@@ -13,7 +13,7 @@ touches:
 lane: none
 gate: "test -s plans/test-ci-coverage/records/review.md && cmp .agents/skills/review/SKILL.md .claude/skills/review/SKILL.md && python3 scripts/plan_preflight.py --all"
 requirements: [R3]
-evidence: ""
+evidence: "Three bounded read-only Terra snapshots. Accepted gap in ranking equivalent setup repeats, repaired with representative probe ownership and six exact helper timing rounds, and closed at dcd1539. No other material findings. Matching skills plus context and preflight passed; no test or workflow changes."
 ---
 
 # Write maintenance rules and review the candidate
