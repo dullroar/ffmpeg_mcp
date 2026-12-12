@@ -31,4 +31,14 @@ The 132 native probe launches are a suite-wide count. It includes prerequisite s
 | Source probes for `old.avi` in the core conversion and compression calls | They happen in separate requests. `workflows.run` checks the source, opens it for each request and validates the resulting duration and stream data. These test fixtures are stable, while callers may reuse a path for revised material. | Preserve validation for each request. Sharing a test fixture does not remove the need to verify this production boundary. |
 | Output probes for the same profile or suffix | `workflows.publish` and `expanded.Job` inspect a new staging artifact before accepting or publishing it. The artifact is distinct even if source, profile, or suffix match. The independent test-level probes then check the actual returned files. | Retain both the production acceptance check and independent output assertions. |
 
-The operator selected the two synthetic generators as the largest equivalent repeat established in the fixture setup under the current scope. The effect measured here applies to those generators. Native launches were classified, and the traced examples distinguish validation and separate artifacts from reusable setup. Per-probe latency and a complete ranking of all native work were not measured. No conclusion is made about the performance potential of a separately specified production snapshot contract.
+## Ranking the eligible setup repeats
+
+The full-suite trace and fixture call sites identified three equivalent setup groups. Each occurs twice in the active suite, so reuse would remove one launch in each group. A native scratch benchmark ran the exact baseline helpers in six varied-order rounds with the same binary and separate synthetic directories. These are the measured wall times for one call, in milliseconds. No Docker or other test timing ran concurrently.
+
+| Repeated setup | Median | Range | Calls per full suite |
+| --- | ---: | ---: | ---: |
+| Blue video generation | 82.117 | 80.191–119.271 | 2 |
+| Stereo WAV generation | 40.686 | 39.188–42.039 | 2 |
+| FFmpeg full-help query for rotation support | 37.487 | 36.253–41.294 | 2 |
+
+The blue video and stereo generators were the two highest-cost eligible setup repeats by median measured call time. They are the two groups exercised in the focused reuse experiment. The help query occurs once in the core fixture and once in the expanded rotation test, with the same `-h full` arguments in a fixed binary environment. It would remove one baseline launch of about 38 ms before any cache overhead. The measured setup reductions do not justify the additional reuse machinery here. Preserve the separate native validation and established fixture lifetimes. The ranking covers the repeat candidates identified in the suite setup. The per-probe time and any different production snapshot contract remain outside this measurement. Raw synthetic timings are stored outside Git.
