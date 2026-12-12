@@ -1,6 +1,6 @@
 ---
 id: 02-reuse
-status: pending
+status: done
 depends_on: [01-baseline]
 touches:
   - "plans/test-ci-coverage/records/assertions.md"
@@ -14,7 +14,7 @@ touches:
 lane: none
 gate: "test -s plans/test-ci-coverage/records/assertions.md && test -s plans/test-ci-coverage/records/reuse.md && python3 scripts/plan_preflight.py --all"
 requirements: [R2]
-evidence: ""
+evidence: "Accepted measured no-change. Scratch seed reduced the two repeated synthetic generators from four starts to two and preserved bytes and copy isolation. Focused medians 7.02 and 6.83 seconds with overlapping ranges; class lifecycle and marginal estimated payoff favor the existing fixtures. All native, stdio, bounds and artifact assertions retained."
 ---
 
 # Reuse metadata and consolidate equivalent assertions
