@@ -1,13 +1,13 @@
 ---
 id: 01-baseline
-status: pending
+status: done
 depends_on: []
 touches:
   - "plans/test-ci-coverage/records/baseline.md"
 lane: none
 gate: "test -s plans/test-ci-coverage/records/baseline.md && python3 scripts/plan_preflight.py --all"
 requirements: [R1]
-evidence: ""
+evidence: "Exact 1a56c49: three Docker and three outside-sandbox native runs passed the same 55 tests with no skips. Hosted required check and controls passed on exact main. A synthetic instrumented native run counted 100 FFmpeg and 132 ffprobe launches, including 12 fixture starts and six hash probes. Sandboxed stdio timeout was diagnosed with a passing outside-sandbox control."
 ---
 
 # Measure the complete current gate

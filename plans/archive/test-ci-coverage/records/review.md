@@ -1,0 +1,7 @@
+# Review decision record
+
+A fresh read-only Terra reviewer examined the complete patch from base `1a56c495f16ae438cf2fbc153d8b40cb58418015` to fixed head `ad3db25473cb3f8589d28b963c8b799de6ff932b`. The scope covered the approved requirements, synthetic reuse experiment, existing assertion ownership, template rules and hosted and local gates. The review used source and scratch evidence without access to real media or publication credentials.
+
+The operator accepted one finding. The fixture timing did not yet show that the selected generators were the highest-cost eligible repeats. The second review at `f35bdfbfe93af2d741cb688bae4d0cc9edb58426` accepted the trace of separately validated input and output probes and retained the request for a measured ranking. The third review at `dcd15394a89b388a49bf3c89d958a0f9b7c9ae07` verified the six varied-order measurements and confirmed the two highest-cost groups were in the focused reuse experiment. See [reuse](reuse.md) for the ranking and [assertions](assertions.md) for retained tests. The operator closed the finding after that review. No additional material issues arose.
+
+The ranking covers the identified equivalent setup repeats. It leaves production probes and every test in place. The reviewer did not run tests, benchmark processes or make network requests. The operator records full gate outcomes and host verification in [step 04](../steps/04-verify.md).

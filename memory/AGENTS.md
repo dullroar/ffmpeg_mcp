@@ -17,6 +17,7 @@ Read the list. Open only the files whose gist matches your task.
 
 <!-- BEGIN GENERATED INDEX -->
 
-<!-- Nothing to list yet. -->
+* [test-ci-coverage.md](./test-ci-coverage.md)
+  Read me when: you change test fixtures, assertion ownership or the full test gate.
 
 <!-- END GENERATED INDEX -->

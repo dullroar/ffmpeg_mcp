@@ -18,6 +18,12 @@ missing workflows with a concrete input and expected output. See the
   and [ralph-looper](https://github.com/dullroar/ralph-looper). Account for their layout, plan format,
   generated indexes, worktree rules, and validation commands in the change.
 
+<!-- BEGIN SHARED IMPLEMENTATION RULE -->
+## Implementation rule
+
+Before planning or changing code, confirm the need and trace the callers and data. Choose a solution in this order: existing repository code, standard library or platform features, installed dependencies, then a small complete implementation. Justify each new dependency, abstraction or option with a current requirement. Remove obsolete code when the contract permits it. Preserve security, accessibility, validation, error handling, correctness and effective tests.
+<!-- END SHARED IMPLEMENTATION RULE -->
+
 ## Load context in this order
 
 1. Read this file.
@@ -58,6 +64,11 @@ Do not duplicate a fact across layers. Correct its canonical source.
 ## Controls
 
 - Do not weaken the controls. You may run the local checks at any time. CI runs them in all cases. Do not change or disable the controls, the pin (`scripts/controls-requirements.txt`), `controls.toml` or the workflows to make an unrelated task pass. The driver checks the gate and `touches` of each step. A change to the gate or a file outside `touches` fails the step. Send each piece of work to the cheapest executor that can do it, and let the gate decide if the work is done. The full policy is at https://github.com/dullroar/ralph-looper/blob/main/docs/routing.md.
+
+## Test maintenance
+
+See [test and CI maintenance](memory/test-ci-coverage.md) before changing test
+fixtures, assertion ownership or the full gate.
 
 ## Validation
 

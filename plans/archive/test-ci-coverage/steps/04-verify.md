@@ -1,13 +1,13 @@
 ---
 id: 04-verify
-status: pending
+status: done
 depends_on: [03-guidance]
 touches:
   - "plans/test-ci-coverage/records/verification.md"
 lane: none
 gate: "test -s plans/test-ci-coverage/records/verification.md && python3 scripts/plan_preflight.py --all && git diff --check && bash scripts/test_docker.sh"
 requirements: [R4]
-evidence: ""
+evidence: "Comparisons passed identical 55 tests and zero skips across six paired Docker runs and native candidate. No demonstrated full gate speedup. Exact PR #12 preliminary checkout 14c141a passed check and controls, both PR range scans and nested Docker. Local record-bearing Docker control and plan gate passed. Fresh exact archive host checks required before merge."
 ---
 
 # Prove coverage and pipeline parity

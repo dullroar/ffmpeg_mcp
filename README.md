@@ -85,4 +85,6 @@ media to test tool discovery, errors, and native output properties through
 stdio.
 
 See the [architecture notes](docs/design/README.md) for project decisions.
+Some ideas here were taken from [Ponytail](https://github.com/DietrichGebert/ponytail) with great gratitude.
+
 Distributed under the [MIT license](LICENSE).
