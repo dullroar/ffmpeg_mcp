@@ -24,5 +24,7 @@ See the [legacy template](./archive/legacy-template/spec.md) for the previous pl
   Read me when: you adopt the plan preflight checker in this repository.
 * [for-each-plan/plan.md](./for-each-plan/plan.md)
   Read me when: you want to see the format of a plan. (Template only. Copy this folder to start a plan.)
+* [test-levels/plan.md](./test-levels/plan.md)
+  Read me when: you declare the test levels of a repository that tests in Docker, or you read the shared facts of this child plan.
 
 <!-- END GENERATED INDEX -->
