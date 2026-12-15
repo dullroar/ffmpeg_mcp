@@ -1,6 +1,6 @@
 ---
 id: f02-declare
-status: pending
+status: done
 depends_on: [f01-audit]
 touches:
   - test-levels.toml
@@ -12,9 +12,9 @@ touches:
 lane: none
 requirements: [R2]
 gate: test -s test-levels.toml && python3 tests/test_levels_parity.py && grep -q '^exclusive = true' test-levels.toml && grep -q '^result: pass$' plans/test-levels/records/audit.md && grep -q '^ids-equal: yes$' plans/test-levels/records/audit.md && grep -q '^validator: ok$' plans/test-levels/records/declare.md && grep -q '^full-level: passed$' plans/test-levels/records/declare.md && grep -q '^ids-equal-to-audit: yes$' plans/test-levels/records/declare.md && grep -q '^verdict: fresh$' plans/test-levels/records/declare.md && grep -Eq '^runner-commit: [0-9a-f]{40}$' plans/test-levels/records/declare.md && grep -q '^regression: ' plans/test-levels/records/declare.md && (test ! -f scripts/build_indexes.py || python3 scripts/build_indexes.py --check) && python3 scripts/plan_preflight.py plans/test-levels && (test ! -f scripts/check_context.py || python3 scripts/check_context.py) && git diff --check
-claimed_by: ""
-claimed_at: ""
-evidence: ""
+claimed_by: claude cli-default
+claimed_at: "2026-12-15T16:20:47Z"
+evidence: gate passed 2026-12-15 at tree 0492490202a4 (driver-verified)
 ---
 
 # Declare the levels, fix the report if needed and check the head
@@ -55,4 +55,8 @@ If you cannot finish, write "Resume notes" below. Keep the status `in_progress`.
 
 ## Resume notes
 
-(none)
+- Revisions: report fix `bf44b5a`, declaration and parity test `2627987`, second audit record `3ad107e`.
+- Commands run (all passed): `audit.py` twice with `--suite-cmd "bash scripts/test_docker.sh"` (first: 55 IDs and `report-split: no` after the fix; second, after the parity test: 64 IDs, three equal lists, median 43.5 s); `levels.py validate test-levels.toml` (`levels: ok`); `python3 tests/test_levels_parity.py` (9 tests OK); `checkpoint.py check ... --level full` (`CHECK PASSED`, 51.4 s); `suite_ids.py compare` (equal, 64 IDs); `evidence.py status` (`verdict fresh`); `build_indexes.py --check`.
+- No regression level: see `records/declare.md`.
+- Skipped: hosted CI on the exact head (not run here). Risk: low. Next check: the pull request run of `context.yml`. Skipped: direct `docker info` (denied; the suite ran through Docker).
+- The gate was not run as one chained command here. See the final commit for the last gate run.
