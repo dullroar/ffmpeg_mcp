@@ -14,7 +14,26 @@ cleanup() {
 trap cleanup EXIT
 
 docker build --tag "$image" "$repo_root"
-docker run --rm --name "$run_name" --network none "$image" sh -ec '
-    python -m unittest discover -s tests -v
-    python scripts/check_context.py /app
-'
+# The runner report goes to its own file and prints after the suite. Logs of
+# the tests then cannot mix with the report rows. Discovery, verbosity and the
+# exit status are the same as for `python -m unittest discover -s tests -v`.
+container_script=$(cat <<'SH'
+report=/tmp/unittest-report.txt
+rc=0
+python -c '
+import unittest
+
+class Runner(unittest.TextTestRunner):
+    def __init__(self, **kwargs):
+        kwargs["stream"] = open("/tmp/unittest-report.txt", "w", buffering=1)
+        super().__init__(**kwargs)
+
+unittest.main(module=None, testRunner=Runner,
+              argv=["python -m unittest", "discover", "-s", "tests", "-v"])
+' || rc=$?
+test ! -f "$report" || cat "$report" >&2
+test "$rc" -eq 0 || exit "$rc"
+python scripts/check_context.py /app
+SH
+)
+docker run --rm --name "$run_name" --network none "$image" sh -ec "$container_script"
