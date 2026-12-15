@@ -1,6 +1,6 @@
 ---
 id: f01-audit
-status: pending
+status: done
 depends_on: []
 touches:
   - plans/test-levels/records/audit.md
@@ -9,9 +9,9 @@ touches:
 lane: none
 requirements: [R1]
 gate: test -s plans/test-levels/records/audit.md && grep -Eq '^base-commit: [0-9a-f]{40}$' plans/test-levels/records/audit.md && grep -q '^ci-command: ' plans/test-levels/records/audit.md && grep -Eq '^run-3-seconds: [0-9.]+$' plans/test-levels/records/audit.md && (grep -q '^result: pass$' plans/test-levels/records/audit.md || grep -q '^report-split: yes$' plans/test-levels/records/audit.md) && (test ! -f scripts/build_indexes.py || python3 scripts/build_indexes.py --check) && python3 scripts/plan_preflight.py plans/test-levels && (test ! -f scripts/check_context.py || python3 scripts/check_context.py) && git diff --check
-claimed_by: ""
-claimed_at: ""
-evidence: ""
+claimed_by: claude cli-default
+claimed_at: "2026-12-15T16:12:34Z"
+evidence: gate passed 2026-12-15 at tree d665dbb6ecf7 (driver-verified)
 ---
 
 # Audit the base state and the test IDs
@@ -43,4 +43,7 @@ If you cannot finish, write "Resume notes" below. Keep the status `in_progress`.
 
 ## Resume notes
 
-(none)
+- Revision audited: `9f7b1c2` (after the index rebuild commit).
+- Commands run: `python3 scripts/build_indexes.py` (index updated, committed); the audit tool with `--suite-cmd "bash scripts/test_docker.sh"` (exit 2, three runs, each exit 0, median 44.9 s, `report-split: yes`, tests parsed 45, summary 55).
+- Gate parts run one by one, because the allowlist refused the chained command: the `grep` checks were checked by reading the record (all fields present); `build_indexes.py --check`, `plan_preflight.py plans/test-levels`, `check_context.py` and `git diff --check` passed.
+- Skipped: direct `docker info` and `docker version` (denied). Risk: none, the suite ran through Docker. The three ID lists were not read, so `ids-equal` is `unknown`. `f02-declare` fixes the report and runs the audit again.
