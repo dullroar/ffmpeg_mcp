@@ -24,8 +24,9 @@ FFMPEG_MCP_INPUT_ROOT="$PWD/media" FFMPEG_MCP_OUTPUT_ROOT="$PWD/media" \
 ```
 
 Set your MCP client's command to the virtual environment's Python executable
-and pass the absolute path to `server.py` as its only argument. Set both root
-variables in the client configuration.
+and pass the absolute path to `server.py` as its only argument. Set the root variables
+to restrict the server to specific directories. Omit them to use the standard
+local roots and start relative paths at your home directory.
 
 For Docker with Linux containers, run from the repository root.
 
@@ -88,3 +89,30 @@ See the [architecture notes](docs/design/README.md) for project decisions.
 Some ideas here were taken from [Ponytail](https://github.com/DietrichGebert/ponytail) with great gratitude.
 
 Distributed under the [MIT license](LICENSE).
+
+## Local storage
+
+Use `list_roots()` to discover the permitted input and output directories.
+Relative paths start at the user profile unless the host sets narrower roots.
+Pass absolute local paths or set `input_root` and `output_root` for one call.
+A selected directory must exist. It restricts absolute paths on that call too.
+Use paths native to the server. Use forward slashes under WSL.
+
+The defaults include local temporary directories, AppData and mounted removable
+or USB storage. The server checks mounts again on the next call. It does not mount
+devices. A directory under /media or a non-system drive letter alone grants no access.
+Network shares, mapped drives, redirecting Windows reparse points, system files
+and known credential locations are denied. Keep the workspace free of concurrent
+writers. These checks do not isolate the process from other local programs.
+
+- Set `include_hidden=true` for hidden items. Protected paths stay blocked.
+- Set `allow_appdata_write=true` for AppData destinations outside temporary folders.
+- Set `allow_hydration=true` only for exact online-only files. The limit is 256 MiB
+  of declared file sizes per request. Scans do not hydrate placeholder files.
+- To enable Windows paths in WSL, the host sets `MCP_WSL_WINDOWS_PYTHON` to an
+  absolute WSL path to a trusted native Windows Python 3 executable. The server
+  queries local drive types and Windows attributes through that interpreter.
+  If the probe fails, Windows paths remain unavailable.
+
+The versioned policy ships as `mcp_fs_policy.py` and `mcp_windows.py` with a shared
+conformance suite. Keep these files identical across the six repositories.

@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+import mcp_fs_policy as fs
+
 MAX_INPUT_BYTES = 1 << 30
 MAX_BATCH_FILES = 16
 MAX_DIRECTORY_ENTRIES = 4096
@@ -33,14 +35,9 @@ def conflict() -> ToolError:
     return ToolError("conflict", "The output path already exists or is used by another input.")
 
 
-def root(variable: str) -> Path:
-    try:
-        directory = Path(os.environ.get(variable, os.getcwd())).resolve(strict=True)
-        if directory.is_dir():
-            return directory
-    except (OSError, RuntimeError):
-        pass
-    raise ToolError("unsupported_capability", "The configured media root is not a directory.")
+def configured(*, output=False) -> list[Path] | None:
+    key = "FFMPEG_MCP_OUTPUT_ROOT" if output else "FFMPEG_MCP_INPUT_ROOT"
+    return [Path(os.environ[key])] if key in os.environ else None
 
 
 def _parts(path: Path, glob: bool = False) -> None:
@@ -53,7 +50,7 @@ def _parts(path: Path, glob: bool = False) -> None:
             raise invalid("The path contains an unsupported component.")
 
 
-def local_path(value: str, directory: Path, *, glob: bool = False) -> Path:
+def local_path(value: str, *, output=False, glob=False) -> tuple[Path, Path]:
     if (not value or len(value) > MAX_PATH_LENGTH or value.startswith(("//", "\\"))
             or (os.name != "nt" and "\\" in value)):
         raise invalid("Use a local path under the configured media root.")
@@ -63,10 +60,18 @@ def local_path(value: str, directory: Path, *, glob: bool = False) -> Path:
     if path.root and not path.is_absolute():
         raise invalid("Use a fully qualified absolute path or a relative path.")
     _parts(path, glob)
-    candidate = path if path.is_absolute() else directory / path
-    if not candidate.is_relative_to(directory):
-        raise invalid("The path is outside the configured media root.")
-    return candidate
+    roots = configured(output=output)
+    try:
+        directory, relative = fs.locate(value, output=output, roots=roots, glob=glob)
+    except fs.Denied as exc:
+        if output and exc.code == "link":
+            # A link in the final position occupies the name even if dangling.
+            # Reauthorize the parent first so links in directories stay denied.
+            base, parent = fs.locate(str(path.parent), output=True, roots=roots)
+            if (base / parent / path.name).is_symlink():
+                raise conflict() from exc
+        raise
+    return directory, directory / relative
 
 
 def resolve(path: Path, directory: Path) -> Path:
@@ -96,9 +101,11 @@ def expand(path: Path, directory: Path) -> list[Path]:
             for count, entry in enumerate(entries, 1):
                 if count > MAX_DIRECTORY_ENTRIES:
                     raise invalid("The glob directory exceeds the scan limit.")
-                if entry.name.startswith(".") and not path.name.startswith("."):
-                    continue
                 if not fnmatch.fnmatchcase(entry.name, path.name) or entry.is_dir(follow_symlinks=False):
+                    continue
+                try:
+                    fs.check(parent / entry.name, discover=True)
+                except fs.Denied:
                     continue
                 matches.append(path.parent / entry.name)
                 if len(matches) > MAX_BATCH_FILES:

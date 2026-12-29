@@ -8,11 +8,29 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
+import mcp_fs_policy as fs
 from mcp_tools import expanded, workflows
-from mcp_tools.paths import ToolError
+from mcp_tools.paths import ToolError, configured
 
 slots = BoundedSemaphore(2)
-TOOLS = workflows.TOOLS | expanded.TOOLS
+TOOLS = workflows.TOOLS | expanded.TOOLS | {
+    "list_roots": (workflows.ToolRequest, "List currently authorized local input and output roots."),
+}
+
+
+def schema(name, model):
+    result = model.model_json_schema()
+    if name != "list_roots":
+        result["properties"].update(fs.properties())
+    return result
+
+
+def dispatch(name, request, options):
+    with fs.scope(**options):
+        if name == "list_roots":
+            return fs.list_roots(inputs=configured(), outputs=configured(output=True))
+        run = expanded.run if name in expanded.TOOLS else workflows.run
+        return run(request)
 
 
 def error_result(error: ToolError) -> CallToolResult:
@@ -26,7 +44,7 @@ def error_result(error: ToolError) -> CallToolResult:
 class MediaServer(FastMCP):
     async def list_tools(self) -> list[Tool]:
         return [
-            Tool(name=name, description=description, inputSchema=model.model_json_schema())
+            Tool(name=name, description=description, inputSchema=schema(name, model))
             for name, (model, description) in TOOLS.items()
         ]
 
@@ -35,15 +53,19 @@ class MediaServer(FastMCP):
             return error_result(ToolError("unsupported_capability", "The requested tool is unavailable."))
         model, _ = TOOLS[name]
         try:
+            arguments = arguments.copy()
+            options = {} if name == "list_roots" else fs.pop_options(arguments)
             request = model.model_validate(arguments)
-        except ValidationError:
+        except (ValidationError, fs.Denied):
             return error_result(ToolError("invalid_input", "The arguments do not match the tool schema."))
 
         if not slots.acquire(blocking=False):
             return error_result(ToolError("conflict", "Both media jobs are busy. Retry later."))
         try:
-            run = expanded.run if name in expanded.TOOLS else workflows.run
-            result = await anyio.to_thread.run_sync(run, request)
+            result = await anyio.to_thread.run_sync(dispatch, name, request, options)
+        except fs.Denied as error:
+            code = error.code if error.code in {"hydration_required", "hydration_limit"} else "invalid_input"
+            return error_result(ToolError(code, error.code))
         except ToolError as error:
             return error_result(error)
         finally:

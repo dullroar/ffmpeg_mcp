@@ -63,13 +63,16 @@ class StdioTest(unittest.TestCase):
                     await session.initialize()
                     tools = await session.list_tools()
                     self.assertEqual({tool.name for tool in tools.tools}, {
-                        "compress_video", "convert_audio", "convert_video",
+                        "list_roots", "compress_video", "convert_audio", "convert_video",
                         "extract_audio", "generate_thumbnail",
                         "probe", "trim_media", "resize_video", "remux_video",
                         "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
                         "extract_subtitles", "burn_subtitles", "split_audio_channels",
                         "create_waveform", "trim_silence",
                     })
+                    roots = await session.call_tool("list_roots", {})
+                    self.assertFalse(roots.isError, roots)
+                    self.assertIn(str(source.parent), roots.structuredContent["input_roots"])
                     # MCP-11. Compare the actual muxed evidence with native ffprobe.
                     for day in (1, 2):
                         path = source.parent / f"dated{day}.mp4"

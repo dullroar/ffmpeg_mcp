@@ -10,17 +10,21 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
 
 ## Common arguments and limits
 
-- `input` is required. It is a path string except for `join_clips`, which
-  requires an ordered list. Every tool except `probe` also requires `output`.
+- Call `list_roots` with no arguments to see the available local directories.
+- Each media workflow requires `input`. It is a path string except for `join_clips`, which
+  requires an ordered list. Every media workflow except `probe` also requires `output`.
   Use the extension shown for the chosen output. MP4 playback uses H.264
   with the medium preset, CRF 20, and yuv420p. When audio is present, it uses
   128 kb/s AAC at 48 kHz stereo.
-- Use local paths under `FFMPEG_MCP_INPUT_ROOT` and `FFMPEG_MCP_OUTPUT_ROOT`.
-  Relative paths start at the corresponding root. Absolute paths and their
-  resolved targets must stay within that root. Paths can contain up to 1,024
-  characters. Both roots default to the launch directory on the host and
-  `/media` in Docker. Create output directories first. The output filesystem
-  must support hard links. Keep the media roots under the operator's control.
+- Use absolute local paths or paths relative to your home directory. Set
+  `input_root` and `output_root` to narrow the directories for a single call.
+  This includes all clips, subtitle files and generated channel names.
+  `FFMPEG_MCP_INPUT_ROOT` and `FFMPEG_MCP_OUTPUT_ROOT` restrict access if set.
+  The Docker image sets both to `/media`. Paths can contain up to 1,024
+  characters. Create output directories first. Publication requires a hard
+  link or an atomic rename that cannot replace another file.
+- `include_hidden`, `allow_hydration` and `allow_appdata_write` default to
+  `false`. See the [README](../README.md) for the local storage policy.
 - A file must be nonempty and at most 1 GiB. The backend accepts AVI,
   MOV/MP4, Matroska/WebM, MPEG program and transport streams, WAV, FLAC, MP3,
   AAC, Ogg, and JPEG as regular media inputs. Each input can have up to 32
@@ -75,6 +79,8 @@ A failed single request sets MCP `isError` and supplies `error.code` and
 
 | Code | When it occurs |
 | --- | --- |
+| `hydration_required` | The exact input is available online only. Set `allow_hydration` to read it within the download limit. |
+| `hydration_limit` | The requested online files exceed the download limit. |
 | `invalid_input` | The arguments, path, stream selection, or requested range fail validation. Unknown fields also fail validation. |
 | `conflict` | An output exists, inputs map to the same output, or both job slots are busy. Use a new destination for an output conflict. Retry a busy call later. |
 | `unsupported_capability` | A required backend feature is absent, or the input is incompatible with the requested profile. |
