@@ -12,7 +12,6 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY requirements.txt ./
-# server.py uses the FastMCP API from MCP 1.x.
 RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY . .
 

@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 import wave
-from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,7 +59,7 @@ class ExpandedWorkflowTest(unittest.TestCase):
             with anyio.fail_after(60):
                 async with stdio_client(server) as (reader, writer):
                     async with ClientSession(
-                        reader, writer, read_timeout_seconds=timedelta(seconds=20),
+                        reader, writer, read_timeout_seconds=20,
                     ) as session:
                         await session.initialize()
                         await check(session)
@@ -70,18 +69,18 @@ class ExpandedWorkflowTest(unittest.TestCase):
     async def call(self, session, tool, source, output, *, error=None, **arguments):
         result = await session.call_tool(tool, {"input": source, "output": output, **arguments})
         if error:
-            self.assertTrue(result.isError, result.content)
-            self.assertEqual(result.structuredContent["error"]["code"], error)
+            self.assertTrue(result.is_error, result.content)
+            self.assertEqual(result.structured_content["error"]["code"], error)
             if error != "conflict":
                 self.assertFalse((self.output / output).exists())
         else:
-            self.assertFalse(result.isError, result.content)
-            details = result.structuredContent
+            self.assertFalse(result.is_error, result.content)
+            details = result.structured_content
             for record in details.get("artifacts", [details]):
                 self.assertEqual((self.output / record["output"]).stat().st_size,
                                  record["artifact"]["size_bytes"])
         self.assertFalse(any(self.output.glob(".ffmpeg-mcp-*")))
-        return result.structuredContent
+        return result.structured_content
 
     def test_join_preserves_order_in_both_modes_and_rejects_incompatible_copy(self):
         self.make_video("a.mp4", "red")
@@ -260,8 +259,8 @@ class ExpandedWorkflowTest(unittest.TestCase):
         }):
             def call(tool, source, output, **options):
                 result = anyio.run(mcp.call_tool, tool, {"input": source, "output": output, **options})
-                self.assertTrue(result.isError, result.content)
-                return result.structuredContent["error"]["code"]
+                self.assertTrue(result.is_error, result.content)
+                return result.structured_content["error"]["code"]
 
             with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
                 self.assertEqual(call("join_clips", ["stereo.wav"] * 9, "out.mp4"), "invalid_input")

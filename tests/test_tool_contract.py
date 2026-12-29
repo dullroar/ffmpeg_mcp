@@ -44,8 +44,8 @@ class ToolContractTest(unittest.TestCase):
         return anyio.run(mcp.call_tool, tool, arguments)
 
     def error(self, result, code):
-        self.assertTrue(result.isError, result)
-        self.assertEqual(result.structuredContent["error"]["code"], code)
+        self.assertTrue(result.is_error, result)
+        self.assertEqual(result.structured_content["error"]["code"], code)
 
     def test_mcp_11_comparable_instants(self):
         probe = {"format": {"tags": {"creation_time": "2020-01-01T01:00:00+01:00", "date": "2020"}},
@@ -57,7 +57,7 @@ class ToolContractTest(unittest.TestCase):
         self.assertTrue(workflows.date_evidence(probe)["disagreement"])
 
     def test_discovery_has_flat_closed_schemas(self):
-        tools = {tool.name: tool.inputSchema for tool in anyio.run(mcp.list_tools)}
+        tools = {tool.name: tool.input_schema for tool in anyio.run(mcp.list_tools)}
         self.assertEqual(set(tools), {
             "list_roots", "probe", "convert_video", "convert_audio", "extract_audio",
             "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
@@ -92,22 +92,22 @@ class ToolContractTest(unittest.TestCase):
         options = {"input_root": str(album), "output_root": str(exports)}
         args = {**options, "input": "*.wav", "output": "."}
         result = self.call("convert_audio", args)
-        self.assertFalse(result.isError, result)
-        self.assertEqual([row["input"] for row in result.structuredContent["results"]], ["normal.wav"])
+        self.assertFalse(result.is_error, result)
+        self.assertEqual([row["input"] for row in result.structured_content["results"]], ["normal.wav"])
         self.assertTrue((exports / "normal.flac").is_file())
         hidden = {"input": str(album / ".hidden.wav")}
-        self.assertTrue(self.call("probe", hidden).isError)
-        self.assertFalse(self.call("probe", {**hidden, "include_hidden": True}).isError)
+        self.assertTrue(self.call("probe", hidden).is_error)
+        self.assertFalse(self.call("probe", {**hidden, "include_hidden": True}).is_error)
         with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
-            self.assertTrue(self.call("probe", {**options, "input": str(self.source)}).isError)
-            self.assertTrue(self.call("probe", {**hidden, "include_hidden": "true"}).isError)
+            self.assertTrue(self.call("probe", {**options, "input": str(self.source)}).is_error)
+            self.assertTrue(self.call("probe", {**hidden, "include_hidden": "true"}).is_error)
             self.assertTrue(self.call("join_clips", {
                 **options, "input": ["normal.wav", str(self.source)], "output": "joined.mp4",
-            }).isError)
+            }).is_error)
             self.assertTrue(self.call("convert_audio", {
                 **options, "input": "normal.wav", "output": str(self.outputs / "elsewhere.flac"),
-            }).isError)
-        self.assertFalse(self.call("probe", {"input": "source.wav"}).isError)
+            }).is_error)
+        self.assertFalse(self.call("probe", {"input": "source.wav"}).is_error)
 
     def test_bad_arguments_never_reach_native(self):
         base = {"input": "source.wav", "output": "target.flac"}
@@ -159,7 +159,7 @@ class ToolContractTest(unittest.TestCase):
         self.write_wave(self.inputs / "source.WAV")
         with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
             result = self.call("convert_audio", {"input": "source.*", "output": "."})
-            self.assertEqual([entry["error"]["code"] for entry in result.structuredContent["results"]],
+            self.assertEqual([entry["error"]["code"] for entry in result.structured_content["results"]],
                              ["conflict", "conflict"])
             for index in range(paths.MAX_BATCH_FILES):
                 self.write_wave(self.inputs / f"{index}.wav")
@@ -167,16 +167,16 @@ class ToolContractTest(unittest.TestCase):
 
     def test_single_glob_match_keeps_batch_shape(self):
         result = self.call("convert_audio", {"input": "*.wav", "output": "."})
-        self.assertFalse(result.isError, result)
-        [entry] = result.structuredContent["results"]
+        self.assertFalse(result.is_error, result)
+        [entry] = result.structured_content["results"]
         self.assertEqual(entry["output"], "source.flac")
         self.assertEqual(entry["artifact"]["streams"][0]["codec"], "flac")
 
     def test_batch_keeps_sorted_outcomes_and_cleans_failed_staging(self):
         (self.inputs / "first.wav").write_bytes(b"Invalid media")
         result = self.call("convert_audio", {"input": "*.wav", "output": "."})
-        self.assertFalse(result.isError, result)
-        failed, succeeded = result.structuredContent["results"]
+        self.assertFalse(result.is_error, result)
+        failed, succeeded = result.structured_content["results"]
         self.assertEqual((failed["input"], failed["error"]["code"]), ("first.wav", "native_failure"))
         self.assertEqual((succeeded["input"], succeeded["output"]), ("source.wav", "source.flac"))
         self.assertEqual(list(self.outputs.iterdir()), [self.outputs / "source.flac"])
@@ -241,8 +241,8 @@ class ToolContractTest(unittest.TestCase):
         for tool, output, arguments, codecs in cases:
             with self.subTest(tool=tool, output=output):
                 result = self.call(tool, {"input": "video.avi", "output": output, **arguments})
-                self.assertFalse(result.isError, result)
-                artifact = result.structuredContent["artifact"]
+                self.assertFalse(result.is_error, result)
+                artifact = result.structured_content["artifact"]
                 self.assertEqual([stream["codec"] for stream in artifact["streams"]], codecs)
                 self.assertGreater(artifact["size_bytes"], 0)
                 if tool == "extract_audio":

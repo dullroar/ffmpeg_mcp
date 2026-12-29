@@ -5,7 +5,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import timedelta
 from pathlib import Path
 
 import anyio
@@ -81,7 +80,7 @@ class CoreWorkflowTest(unittest.TestCase):
         })
         with anyio.fail_after(60):
             async with stdio_client(server) as (reader, writer):
-                async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=20)) as session:
+                async with ClientSession(reader, writer, read_timeout_seconds=20) as session:
                     await session.initialize()
                     await check(session)
 
@@ -91,17 +90,17 @@ class CoreWorkflowTest(unittest.TestCase):
             arguments["output"] = output
         result = await session.call_tool(tool, arguments)
         if error:
-            self.assertTrue(result.isError, result.content)
-            self.assertEqual(result.structuredContent["error"]["code"], error)
+            self.assertTrue(result.is_error, result.content)
+            self.assertEqual(result.structured_content["error"]["code"], error)
             if output:
                 self.assertFalse((self.output / output).exists())
         else:
-            self.assertFalse(result.isError, result.content)
+            self.assertFalse(result.is_error, result.content)
             if output and output != ".":
-                self.assertEqual(result.structuredContent["output"], output)
-                self.assertEqual(result.structuredContent["artifact"]["size_bytes"],
+                self.assertEqual(result.structured_content["output"], output)
+                self.assertEqual(result.structured_content["artifact"]["size_bytes"],
                                  (self.output / output).stat().st_size)
-        return result.structuredContent
+        return result.structured_content
 
     def test_probe_and_video_profiles(self):
         async def check(session):

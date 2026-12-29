@@ -6,7 +6,6 @@ import sys
 import tempfile
 import unittest
 import wave
-from datetime import timedelta
 from pathlib import Path
 
 import anyio
@@ -58,7 +57,7 @@ class StdioTest(unittest.TestCase):
         with anyio.fail_after(30):
             async with stdio_client(server) as (reader, writer):
                 async with ClientSession(
-                    reader, writer, read_timeout_seconds=timedelta(seconds=20)
+                    reader, writer, read_timeout_seconds=20
                 ) as session:
                     await session.initialize()
                     tools = await session.list_tools()
@@ -71,8 +70,8 @@ class StdioTest(unittest.TestCase):
                         "create_waveform", "trim_silence",
                     })
                     roots = await session.call_tool("list_roots", {})
-                    self.assertFalse(roots.isError, roots)
-                    self.assertIn(str(source.parent), roots.structuredContent["input_roots"])
+                    self.assertFalse(roots.is_error, roots)
+                    self.assertIn(str(source.parent), roots.structured_content["input_roots"])
                     # MCP-11. Compare the actual muxed evidence with native ffprobe.
                     for day in (1, 2):
                         path = source.parent / f"dated{day}.mp4"
@@ -83,8 +82,8 @@ class StdioTest(unittest.TestCase):
                             str(path),
                         ], check=True, timeout=10)
                     result = await session.call_tool("probe", {"input": "dated*.mp4"})
-                    self.assertFalse(result.isError, result.content)
-                    rows = result.structuredContent["results"]
+                    self.assertFalse(result.is_error, result.content)
+                    rows = result.structured_content["results"]
                     self.assertEqual(len(rows), 2)
                     for row in rows:
                         data = subprocess.run([
@@ -105,14 +104,14 @@ class StdioTest(unittest.TestCase):
                         "output": str(output),
                         "output_format": "flac",
                     })
-                    self.assertTrue(rejected.isError, rejected.content)
-                    self.assertEqual(rejected.structuredContent["error"]["code"], "invalid_input")
+                    self.assertTrue(rejected.is_error, rejected.content)
+                    self.assertEqual(rejected.structured_content["error"]["code"], "invalid_input")
                     self.assertFalse(output.exists())
                     result = await session.call_tool("convert_audio", {
                         "input": str(source),
                         "output": str(output),
                         "profile": "flac_lossless",
                     })
-                    self.assertFalse(result.isError, result.content)
-                    self.assertEqual(result.structuredContent["output"], output.name)
+                    self.assertFalse(result.is_error, result.content)
+                    self.assertEqual(result.structured_content["output"], output.name)
                     self.assertTrue(output.is_file(), result.content)
