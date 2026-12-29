@@ -58,11 +58,11 @@ report selected streams, discarded subtitle indices, and discarded chapter
 IDs. A join gives this information in `sources`. Missing measurements can
 be `null`.
 
-MCP-11 adds \`media.date_evidence\` to each successful probe. It lists
-\`creation_time\`, \`date\` and \`com.apple.quicktime.creationdate\` from the
+MCP-11 adds `media.date_evidence` to each successful probe. It lists
+`creation_time`, `date` and `com.apple.quicktime.creationdate` from the
 format and streams. Raw values and offsets are those returned by ffprobe.
 The muxer or reader can normalize an original offset. Only explicit zoned
-instants contribute to \`disagreement\`. Check \`unresolved\` and \`omitted\`
+instants contribute to `disagreement`. Check `unresolved` and `omitted`
 before comparing. A container timestamp does not establish a capture date.
 
 A glob returns `results` in sorted input order, even for one match. Check
