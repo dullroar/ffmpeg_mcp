@@ -1,6 +1,8 @@
 """Implement bounded media tools and publish verified outputs."""
 
 import os
+import re
+from datetime import datetime, timezone
 import tempfile
 from collections import Counter
 from contextlib import nullcontext
@@ -11,10 +13,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+import mcp_fs_policy as fs
+
 from .native import MAX_OUTPUT_BYTES, MAX_SECONDS, Native, fixed_seconds, native_failure
 from .paths import (
     MAX_PATH_LENGTH, LocalFile, ToolError, conflict, expand, invalid, is_glob,
-    local_path, pinned, resolve, root,
+    local_path, pinned, resolve,
 )
 
 PathText = Annotated[str, Field(min_length=1, max_length=MAX_PATH_LENGTH)]
@@ -185,6 +189,36 @@ def describe_stream(stream: dict) -> dict:
             profile=stream.get("profile"),
         )
     return result
+
+
+def date_evidence(probe: dict) -> dict:
+    """Retain ffprobe date values. Only compare instants with explicit offsets."""
+    rows = []
+    instants = set()
+    omitted = 0
+    sources = [("format", probe.get("format", {}))]
+    sources.extend((f"stream:{s['index']}", s) for s in probe.get("streams", []))
+    for source, record in sources:
+        for tag, raw in record.get("tags", {}).items():
+            if tag.lower() not in {"creation_time", "date", "com.apple.quicktime.creationdate"}:
+                continue
+            if not isinstance(raw, str) or len(raw) > 80 or not raw.isprintable():
+                omitted += 1
+                continue
+            offset = re.search(r"(Z|[+-][0-9]{2}:?[0-9]{2})$", raw) if ":" in raw else None
+            utc = None
+            if offset:
+                try:
+                    value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    if value.tzinfo is not None:
+                        utc = value.astimezone(timezone.utc).isoformat()
+                        instants.add(utc)
+                except (ValueError, OverflowError):
+                    pass
+            rows.append({"source": source, "tag": tag, "raw": raw,
+                         "offset": offset[0] if offset else None, "utc": utc})
+    return {"observations": rows, "omitted": omitted, "disagreement": len(instants) > 1,
+            "unresolved": sum(row["utc"] is None for row in rows)}
 
 
 def describe(probe: dict) -> dict:
@@ -404,10 +438,12 @@ class Encoding:
 
 def preflight(source: Path, input_root: Path, output: Path | None, output_parent: LocalFile | None,
               duplicate_targets: Counter) -> Path:
+    fs.check(source)
     source = resolve(source, input_root)
     with pinned(source):
         pass
     if output:
+        fs.check(output, output=True)
         target = output_parent.path / output.name
         if duplicate_targets[output] > 1 or os.path.lexists(target):
             raise conflict()
@@ -433,7 +469,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
         artifact = describe(native.probe(stage))
         encoding.verify(artifact, codecs, container)
         try:
-            os.link(stage.path, parent.path / output.name)
+            fs.publish(stage.path, parent.path / output.name)
         except FileExistsError:
             raise conflict() from None
         return {
@@ -449,8 +485,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
 
 
 def run(request: ProbeRequest) -> dict:
-    input_root = root("FFMPEG_MCP_INPUT_ROOT")
-    pattern = local_path(request.input, input_root, glob=True)
+    input_root, pattern = local_path(request.input, glob=True)
     batch = is_glob(pattern)
     if batch and type(request) not in (ProbeRequest, ConvertAudioRequest):
         raise invalid("This tool requires a single input file.")
@@ -459,8 +494,7 @@ def run(request: ProbeRequest) -> dict:
     outputs = [None] * len(sources)
     parent = nullcontext(None)
     if isinstance(request, WriteRequest):
-        output_root = root("FFMPEG_MCP_OUTPUT_ROOT")
-        output = local_path(request.output, output_root)
+        output_root, output = local_path(request.output, output=True)
         suffixes = output_suffixes(request)
         if batch:
             output_dir = resolve(output, output_root)
@@ -495,8 +529,11 @@ def run(request: ProbeRequest) -> dict:
                     if problem:
                         raise problem
                     with pinned(source) as local:
-                        media = describe(native.probe(local))
+                        raw = native.probe(local)
+                        media = describe(raw)
                         duration = check_limits(media)
+                        if not output:
+                            media["date_evidence"] = date_evidence(raw)
                         if batch and duration is None:
                             raise invalid("Batch input requires a known duration.")
                         elapsed_media += duration or 0
