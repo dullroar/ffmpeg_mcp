@@ -1,6 +1,6 @@
 # Agent contract
 
-A thin FastMCP adapter over the installed FFmpeg and ffprobe binaries.
+A thin MCP adapter over the installed FFmpeg and ffprobe binaries.
 
 ## Media work
 

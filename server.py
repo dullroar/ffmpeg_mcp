@@ -1,10 +1,11 @@
-"""Expose the bounded FFmpeg tools over FastMCP stdio or SSE."""
+"""Expose the bounded FFmpeg tools over MCPServer stdio or SSE."""
 
 import json
+from importlib.metadata import version as package_version
 from threading import BoundedSemaphore
 
 import anyio
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
@@ -35,20 +36,20 @@ def dispatch(name, request, options):
 
 def error_result(error: ToolError) -> CallToolResult:
     return CallToolResult(
-        isError=True,
+        is_error=True,
         content=[TextContent(type="text", text=f"{error.code}: {error}")],
-        structuredContent={"ok": False, "error": error.result()},
+        structured_content={"ok": False, "error": error.result()},
     )
 
 
-class MediaServer(FastMCP):
+class MediaServer(MCPServer):
     async def list_tools(self) -> list[Tool]:
         return [
-            Tool(name=name, description=description, inputSchema=schema(name, model))
+            Tool(name=name, description=description, input_schema=schema(name, model))
             for name, (model, description) in TOOLS.items()
         ]
 
-    async def call_tool(self, name: str, arguments: dict) -> CallToolResult:
+    async def call_tool(self, name: str, arguments: dict, context=None) -> CallToolResult:
         if name not in TOOLS:
             return error_result(ToolError("unsupported_capability", "The requested tool is unavailable."))
         model, _ = TOOLS[name]
@@ -72,11 +73,11 @@ class MediaServer(FastMCP):
             slots.release()
         return CallToolResult(
             content=[TextContent(type="text", text=json.dumps(result))],
-            structuredContent=result,
+            structured_content=result,
         )
 
 
-mcp = MediaServer("FFmpeg Media Processing")
+mcp = MediaServer("FFmpeg Media Processing", version=package_version("mcp"))
 
 
 if __name__ == "__main__":
@@ -89,8 +90,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.transport == "sse":
-        mcp.settings.host = args.host
-        mcp.settings.port = args.port
-        mcp.run(transport="sse")
+        mcp.run(transport="sse", host=args.host, port=args.port)
     else:
         mcp.run()
