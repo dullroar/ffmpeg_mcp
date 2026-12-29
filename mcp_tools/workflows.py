@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 import tempfile
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from fractions import Fraction
 from math import floor, isfinite
 from pathlib import Path
@@ -107,7 +107,7 @@ TOOLS = {
     "convert_video": (ConvertVideoRequest, "Make a playback MP4 or legacy MPEG program stream."),
     "convert_audio": (ConvertAudioRequest, "Convert one audio file or a bounded glob to FLAC or MP3."),
     "extract_audio": (ExtractAudioRequest, "Extract a selected audio stream or time range."),
-    "generate_thumbnail": (ThumbnailRequest, "Save one JPEG frame at a time in seconds."),
+    "generate_thumbnail": (ThumbnailRequest, "Save a verified JPEG frame. Report requested and actual seconds and oriented dimensions."),
     "compress_video": (CompressVideoRequest, "Make a smaller sharing MP4 with the fixed sharing profile."),
     "trim_media": (TrimRequest, "Accurately cut a time range to playback MP4 or audio-only PCM WAV."),
     "resize_video": (ResizeRequest, "Fit video within an even-sized box or pad it to the box size."),
@@ -395,9 +395,13 @@ class Encoding:
         if self.audio:
             args.extend(["-map", f"0:{self.audio['index']}"])
         if isinstance(request, ThumbnailRequest):
-            args.extend(["-vf", self.scale("thumbnail"), "-frames:v", "1", "-c:v", "mjpeg",
+            # Emit timing for the exact frame that enters the JPEG encoder.
+            filters = (f"settb=AVTB,trim=start={fixed_seconds(self.seek)},trim=end_frame=1,"
+                       + self.scale("thumbnail") + ","
+                       "metadata=mode=add:key=mcp_frame:value=1,metadata=mode=print:key=mcp_frame:file=-,setpts=PTS-STARTPTS")
+            args.extend(["-vf", filters, "-frames:v", "1", "-c:v", "mjpeg", "-pix_fmt", "yuvj420p",
                          "-f", "image2", "-update", "1"])
-            return args, ["mjpeg"], "jpeg_pipe"
+            return args, ["mjpeg"], "mjpeg"
         if isinstance(request, ConvertAudioRequest):
             audio, codec = audio_args(request.profile, self.audio, extract=isinstance(request, ExtractAudioRequest))
             return args + audio, [codec], request.profile.split("_")[0]
@@ -450,29 +454,60 @@ def preflight(source: Path, input_root: Path, output: Path | None, output_parent
     return source
 
 
+@contextmanager
+def thumbnail_stage(request, name):
+    try:
+        yield
+    except (ToolError, OSError) as exc:
+        if not isinstance(request, ThumbnailRequest):
+            raise
+        error = exc if isinstance(exc, ToolError) else native_failure("The local file operation failed.")
+        error.stage = name
+        raise error
+
+
 def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
             request: WriteRequest, media: dict, budget: int) -> dict:
     if budget <= 0:
         raise native_failure("The call reached its output size limit.")
-    encoding = Encoding(request, media, output.suffix.lower())
+    with thumbnail_stage(request, "seek"):
+        encoding = Encoding(request, media, output.suffix.lower())
     args, codecs, container = encoding.arguments()
     with tempfile.TemporaryDirectory(prefix=".ffmpeg-mcp-", dir=parent.path) as directory:
         stage = LocalFile(Path(directory) / ("artifact" + output.suffix), parent.fds)
-        native.encode(source, stage, args, encoding.seek, encoding.duration, budget)
-        if not stage.path.is_file():
+        with thumbnail_stage(request, "encode"):
+            report = native.encode(source, stage, args, encoding.seek, encoding.duration, budget,
+                                   isinstance(request, ThumbnailRequest))
+        timing = {}
+        if isinstance(request, ThumbnailRequest):
+            with thumbnail_stage(request, "seek"):
+                if not stage.path.is_file():
+                    raise invalid("There is no video frame at or after the requested time.")
+                stamps = re.findall(rb"(?m)^frame:0\s+pts:\s*(\d+)\s+pts_time:", report)
+                actual = int(stamps[0]) / 1_000_000 if len(stamps) == 1 else None
+                if actual is None or not encoding.seek - 1e-6 <= actual <= encoding.seek + encoding.duration:
+                    raise native_failure("The selected frame has no valid timestamp.")
+                timing["actual"] = {"timestamp_seconds": actual}
+        with thumbnail_stage(request, "derivative_probe"):
+            if not stage.path.is_file():
+                raise native_failure("FFmpeg did not produce an artifact.")
+            size = stage.path.stat().st_size
+            if not 0 < size < budget:
+                raise native_failure("The staged artifact is empty or reached the output size limit.")
             if isinstance(request, ThumbnailRequest):
-                raise invalid("There is no video frame at or after the requested time.")
-            raise native_failure("FFmpeg did not produce an artifact.")
-        size = stage.path.stat().st_size
-        if not 0 < size < budget:
-            raise native_failure("The staged artifact is empty or reached the output size limit.")
-        artifact = describe(native.probe(stage))
-        encoding.verify(artifact, codecs, container)
-        try:
-            fs.publish(stage.path, parent.path / output.name)
-        except FileExistsError:
-            raise conflict() from None
+                artifact = describe(native.verify_jpeg(stage))
+                artifact["verifier"] = "ffmpeg_framehash"
+                timing["actual"].update(width=encoding.dimensions[0], height=encoding.dimensions[1])
+            else:
+                artifact = describe(native.probe(stage))
+            encoding.verify(artifact, codecs, container)
+        with thumbnail_stage(request, "publish"):
+            try:
+                fs.publish(stage.path, parent.path / output.name)
+            except FileExistsError:
+                raise conflict() from None
         return {
+            **timing,
             "artifact": {**artifact, "size_bytes": size},
             "selected_streams": {kind: stream["index"] for kind, stream in (
                 ("video", encoding.video), ("audio", encoding.audio),
@@ -523,15 +558,26 @@ def run(request: ProbeRequest) -> dict:
                     candidates.append((label, canonical, output, None))
                 except (ToolError, OSError) as error:
                     problem = error if isinstance(error, ToolError) else invalid("The input cannot be opened.")
+                    if isinstance(request, ThumbnailRequest):
+                        problem.stage = "publish" if problem.code == "conflict" else "source_probe"
                     candidates.append((label, None, output, problem))
             for label, source, output, problem in candidates:
                 try:
                     if problem:
                         raise problem
                     with pinned(source) as local:
-                        raw = native.probe(local)
-                        media = describe(raw)
-                        duration = check_limits(media)
+                        with thumbnail_stage(request, "source_probe"):
+                            if type(request) is ProbeRequest and source.suffix.lower() in (".jpg", ".jpeg"):
+                                try:
+                                    raw = native.probe(local)
+                                except ToolError as exc:
+                                    if exc.code != "native_failure":
+                                        raise
+                                    raw = native.verify_jpeg(local)
+                            else:
+                                raw = native.probe(local)
+                            media = describe(raw)
+                            duration = check_limits(media)
                         if not output:
                             media["date_evidence"] = date_evidence(raw)
                         if batch and duration is None:

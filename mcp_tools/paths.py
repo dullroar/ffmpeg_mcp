@@ -22,9 +22,10 @@ class ToolError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+        self.stage = None
 
     def result(self) -> dict:
-        return {"code": self.code, "message": str(self)}
+        return {"code": self.code, "message": str(self), **({"stage": self.stage} if self.stage else {})}
 
 
 def invalid(message: str) -> ToolError:

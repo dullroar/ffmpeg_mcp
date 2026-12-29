@@ -119,7 +119,7 @@ class ExpandedWorkflowTest(unittest.TestCase):
         ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:r=25:d=3",
                "-vf", "drawbox=color=blue:t=fill:enable='gte(t,1.2)'",
                "-c:v", "libx264", "-threads", "1", str(self.root / "video.mp4"))
-        newer = b"-display_rotation " in ffmpeg("-h", "full")
+        newer = b"-display_rotation" in ffmpeg("-h", "full")
         rotation_input = ["-display_rotation", "90"] if newer else []
         rotation_output = [] if newer else ["-metadata:s:v:0", "rotate=90"]
         ffmpeg(*rotation_input, "-i", str(self.root / "video.mp4"), "-c", "copy",

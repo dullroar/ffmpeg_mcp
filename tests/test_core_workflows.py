@@ -66,12 +66,16 @@ class CoreWorkflowTest(unittest.TestCase):
             "-c:v", "mpeg4", str(cls.source / "large.avi"),
         )
         help_text = ffmpeg("-h", "full")
-        rotation_input = ["-display_rotation", "90"] if b"-display_rotation " in help_text else []
+        rotation_input = ["-display_rotation", "90"] if b"-display_rotation" in help_text else []
         rotation_output = [] if rotation_input else ["-metadata:s:v:0", "rotate=90"]
         ffmpeg(
             *rotation_input, "-i", str(cls.source / "copy.mp4"),
             "-c", "copy", *rotation_output, str(cls.source / "portrait.mp4"),
         )
+
+        ffmpeg(*(["-display_rotation", "-90"] if rotation_input else []), "-i", str(cls.source / "copy.mp4"),
+               "-c", "copy", *([] if rotation_input else ["-metadata:s:v:0", "rotate=-90"]),
+               str(cls.source / "turned.mov"))
 
     async def use_stdio(self, check):
         server = StdioServerParameters(command=sys.executable, args=[str(SERVER)], env={
@@ -182,6 +186,43 @@ class CoreWorkflowTest(unittest.TestCase):
             self.assertEqual(explicit["selected_streams"], {"audio": 1})
             await self.call(session, "extract_audio", "multi.mkv", "outside.flac",
                             start_seconds=2.8, duration_seconds=1, error="invalid_input")
+
+        anyio.run(self.use_stdio, check)
+
+    def test_verified_thumbnail(self):
+        async def check(session):
+            for name, dimensions in (("copy.mp4", (320, 180)), ("turned.mov", (180, 320))):
+                output = name + ".jpg"
+                result = await self.call(session, "generate_thumbnail", name, output, timestamp_seconds=1.19)
+                self.assertEqual(result["requested"], {"timestamp_seconds": 1.19})
+                actual = result["actual"]
+                timestamps = subprocess.check_output([
+                    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time",
+                    "-of", "json", str(self.source / name),
+                ], timeout=15)
+                expected = next(float(f["pts_time"]) for f in json.loads(timestamps)["frames"]
+                                if float(f["pts_time"]) >= 1.19)
+                self.assertAlmostEqual(actual["timestamp_seconds"], expected, places=5)
+                self.assertEqual((actual["width"], actual["height"]), dimensions)
+                self.assert_blue(self.output / output)
+                saved = (self.output / output).read_bytes()
+                duplicate = await session.call_tool("generate_thumbnail", {
+                    "input": name, "output": output, "timestamp_seconds": 0,
+                })
+                self.assertTrue(duplicate.is_error)
+                self.assertEqual(duplicate.structured_content["error"]["stage"], "publish")
+                self.assertEqual(saved, (self.output / output).read_bytes())
+                (self.source / output).write_bytes(saved)
+                info = await self.call(session, "probe", output)
+                self.assertEqual(info["media"]["streams"][0]["codec"], "mjpeg")
+            (self.source / "broken.mp4").write_bytes(b"broken")
+            for name, seconds, stage in (("broken.mp4", 0, "source_probe"), ("copy.mp4", 4, "seek")):
+                failed = await session.call_tool("generate_thumbnail", {
+                    "input": name, "output": "failed.jpg", "timestamp_seconds": seconds,
+                })
+                self.assertTrue(failed.is_error)
+                self.assertEqual(failed.structured_content["error"]["stage"], stage)
+                self.assertFalse((self.output / "failed.jpg").exists())
 
         anyio.run(self.use_stdio, check)
 
