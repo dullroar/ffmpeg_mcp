@@ -13,10 +13,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+import mcp_fs_policy as fs
+
 from .native import MAX_OUTPUT_BYTES, MAX_SECONDS, Native, fixed_seconds, native_failure
 from .paths import (
     MAX_PATH_LENGTH, LocalFile, ToolError, conflict, expand, invalid, is_glob,
-    local_path, pinned, resolve, root,
+    local_path, pinned, resolve,
 )
 
 PathText = Annotated[str, Field(min_length=1, max_length=MAX_PATH_LENGTH)]
@@ -436,10 +438,12 @@ class Encoding:
 
 def preflight(source: Path, input_root: Path, output: Path | None, output_parent: LocalFile | None,
               duplicate_targets: Counter) -> Path:
+    fs.check(source)
     source = resolve(source, input_root)
     with pinned(source):
         pass
     if output:
+        fs.check(output, output=True)
         target = output_parent.path / output.name
         if duplicate_targets[output] > 1 or os.path.lexists(target):
             raise conflict()
@@ -465,7 +469,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
         artifact = describe(native.probe(stage))
         encoding.verify(artifact, codecs, container)
         try:
-            os.link(stage.path, parent.path / output.name)
+            fs.publish(stage.path, parent.path / output.name)
         except FileExistsError:
             raise conflict() from None
         return {
@@ -481,8 +485,7 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
 
 
 def run(request: ProbeRequest) -> dict:
-    input_root = root("FFMPEG_MCP_INPUT_ROOT")
-    pattern = local_path(request.input, input_root, glob=True)
+    input_root, pattern = local_path(request.input, glob=True)
     batch = is_glob(pattern)
     if batch and type(request) not in (ProbeRequest, ConvertAudioRequest):
         raise invalid("This tool requires a single input file.")
@@ -491,8 +494,7 @@ def run(request: ProbeRequest) -> dict:
     outputs = [None] * len(sources)
     parent = nullcontext(None)
     if isinstance(request, WriteRequest):
-        output_root = root("FFMPEG_MCP_OUTPUT_ROOT")
-        output = local_path(request.output, output_root)
+        output_root, output = local_path(request.output, output=True)
         suffixes = output_suffixes(request)
         if batch:
             output_dir = resolve(output, output_root)

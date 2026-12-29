@@ -11,11 +11,13 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+import mcp_fs_policy as fs
+
 from .native import (
     ENCODE_OPTIONS, INPUT_LIMITS, INPUT_OPTIONS, MAX_SECONDS, MEDIA_FORMATS,
     OUTPUT_OPTIONS, Native, fixed_seconds, native_failure,
 )
-from .paths import LocalFile, ToolError, conflict, invalid, local_path, pinned, resolve, root
+from .paths import LocalFile, ToolError, conflict, invalid, local_path, pinned, resolve
 from . import workflows as core
 
 
@@ -168,16 +170,16 @@ def selected(media: dict, **streams: dict | None) -> dict:
     }
 
 
-def output_paths(request, output_root: Path) -> tuple[Path, list[Path]]:
-    output = local_path(request.output, output_root)
+def output_paths(request) -> tuple[Path, Path, list[Path]]:
+    output_root, output = local_path(request.output, output=True)
     suffix = EXTENSIONS[type(request)]
     if output == output_root or output.suffix.lower() != suffix or request.output.endswith(("/", "\\")):
         raise invalid(f"Use an output file with the {suffix} extension.")
     directory = resolve(output.parent, output_root)
     output = directory / output.name
     if isinstance(request, SplitRequest) and request.mode == "split":
-        return directory, [output.with_name(f"{output.stem}-{channel}.wav") for channel in ("left", "right")]
-    return directory, [output]
+        return output_root, directory, [output.with_name(f"{output.stem}-{channel}.wav") for channel in ("left", "right")]
+    return output_root, directory, [output]
 
 
 class Job:
@@ -224,16 +226,20 @@ class Job:
             for (stage, artifact), output in zip(self.stages, self.outputs, strict=True):
                 destination = self.parent.path / output.name
                 try:
-                    os.link(stage, destination)
+                    identity = stage.stat()
+                    fs.publish(stage, destination)
                 except FileExistsError:
                     raise conflict() from None
-                written.append((stage, destination, {
+                written.append((identity, destination, {
                     "output": output.relative_to(output_root).as_posix(), "artifact": artifact,
                 }))
         except (ToolError, OSError):
-            for stage, destination, _ in reversed(written):
-                if destination.exists() and stage.samefile(destination):
-                    destination.unlink()
+            for identity, destination, _ in reversed(written):
+                try:
+                    if os.path.samestat(identity, destination.lstat()):
+                        destination.unlink()
+                except FileNotFoundError:
+                    pass
             raise
         artifacts = [record for _, _, record in written]
         return artifacts[0] if len(artifacts) == 1 else {"artifacts": artifacts}
@@ -568,23 +574,27 @@ SINGLE_OPERATIONS = {
 
 
 def run(request) -> dict:
-    input_root = root("FFMPEG_MCP_INPUT_ROOT")
-    output_root = root("FFMPEG_MCP_OUTPUT_ROOT")
     joining = isinstance(request, JoinRequest)
     inputs = request.input if joining else [request.input]
-    labels = [local_path(value, input_root) for value in inputs]
-    directory, outputs = output_paths(request, output_root)
+    labels = [local_path(value) for value in inputs]
+    output_root, directory, outputs = output_paths(request)
+    for output in outputs:
+        fs.check(output, output=True)
     try:
         with ExitStack() as stack:
             parent = stack.enter_context(pinned(directory, directory=True))
             duplicate_targets = Counter(outputs)
-            canonical = [core.preflight(label, input_root, outputs[0], parent, duplicate_targets) for label in labels]
+            canonical = [
+                core.preflight(label, input_root, outputs[0], parent, duplicate_targets)
+                for input_root, label in labels
+            ]
             if any(os.path.lexists(parent.path / output.name) for output in outputs[1:]):
                 raise conflict()
             sources = [stack.enter_context(pinned(path)) for path in canonical]
             captions = None
             if isinstance(request, BurnRequest):
-                path = resolve(local_path(request.subtitles, input_root), input_root)
+                subtitle_root, subtitle_path = local_path(request.subtitles)
+                path = resolve(subtitle_path, subtitle_root)
                 if path.suffix.lower() != ".srt":
                     raise invalid("Use a local SRT file for subtitles.")
                 with pinned(path) as subtitle:
@@ -598,10 +608,11 @@ def run(request) -> dict:
                 if any(value is None for value in durations) or sum(durations) > MAX_SECONDS:
                     raise invalid("Join requires known durations with a total of at most 1800 seconds.")
                 result = join(job, request, sources, probes, media)
-                for label, record in zip(labels, result["sources"]):
+                for (input_root, label), record in zip(labels, result["sources"]):
                     record["input"] = label.relative_to(input_root).as_posix()
             else:
-                result = {"input": labels[0].relative_to(input_root).as_posix()}
+                input_root, label = labels[0]
+                result = {"input": label.relative_to(input_root).as_posix()}
                 if isinstance(request, (RotateRequest, BurnRequest)):
                     result.update(transcode_video(job, request, sources[0], media[0], captions))
                 else:

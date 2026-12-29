@@ -59,13 +59,17 @@ class ToolContractTest(unittest.TestCase):
     def test_discovery_has_flat_closed_schemas(self):
         tools = {tool.name: tool.inputSchema for tool in anyio.run(mcp.list_tools)}
         self.assertEqual(set(tools), {
-            "probe", "convert_video", "convert_audio", "extract_audio",
+            "list_roots", "probe", "convert_video", "convert_audio", "extract_audio",
             "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
             "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
             "extract_subtitles", "burn_subtitles", "split_audio_channels",
             "create_waveform", "trim_silence",
         })
-        for schema in tools.values():
+        self.assertFalse(tools["list_roots"]["properties"])
+        for name, schema in tools.items():
+            if name != "list_roots":
+                self.assertTrue({"input_root", "output_root", "include_hidden", "allow_hydration",
+                                 "allow_appdata_write"} <= schema["properties"].keys())
             self.assertIs(schema["additionalProperties"], False)
         self.assertEqual(
             tools["convert_video"]["properties"]["profile"]["enum"],
@@ -77,6 +81,33 @@ class ToolContractTest(unittest.TestCase):
         self.assertEqual(
             tools["extract_audio"]["properties"]["start_seconds"]["maximum"], 1800,
         )
+
+    def test_local_scope_applies_to_exact_files_batches_and_secondary_inputs(self):
+        album = self.inputs / "album"
+        exports = self.outputs / "exports"
+        album.mkdir()
+        exports.mkdir()
+        self.write_wave(album / "normal.wav")
+        self.write_wave(album / ".hidden.wav")
+        options = {"input_root": str(album), "output_root": str(exports)}
+        args = {**options, "input": "*.wav", "output": "."}
+        result = self.call("convert_audio", args)
+        self.assertFalse(result.isError, result)
+        self.assertEqual([row["input"] for row in result.structuredContent["results"]], ["normal.wav"])
+        self.assertTrue((exports / "normal.flac").is_file())
+        hidden = {"input": str(album / ".hidden.wav")}
+        self.assertTrue(self.call("probe", hidden).isError)
+        self.assertFalse(self.call("probe", {**hidden, "include_hidden": True}).isError)
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            self.assertTrue(self.call("probe", {**options, "input": str(self.source)}).isError)
+            self.assertTrue(self.call("probe", {**hidden, "include_hidden": "true"}).isError)
+            self.assertTrue(self.call("join_clips", {
+                **options, "input": ["normal.wav", str(self.source)], "output": "joined.mp4",
+            }).isError)
+            self.assertTrue(self.call("convert_audio", {
+                **options, "input": "normal.wav", "output": str(self.outputs / "elsewhere.flac"),
+            }).isError)
+        self.assertFalse(self.call("probe", {"input": "source.wav"}).isError)
 
     def test_bad_arguments_never_reach_native(self):
         base = {"input": "source.wav", "output": "target.flac"}
