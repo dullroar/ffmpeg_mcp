@@ -59,7 +59,8 @@ class StdioTest(unittest.TestCase):
                 async with ClientSession(
                     reader, writer, read_timeout_seconds=20
                 ) as session:
-                    await session.initialize()
+                    info = await session.initialize()
+                    assert info.server_info.version, "Missing implementation version"
                     tools = await session.list_tools()
                     self.assertEqual({tool.name for tool in tools.tools}, {
                         "list_roots", "compress_video", "convert_audio", "convert_video",

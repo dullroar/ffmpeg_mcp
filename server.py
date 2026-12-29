@@ -1,6 +1,7 @@
 """Expose the bounded FFmpeg tools over MCPServer stdio or SSE."""
 
 import json
+from importlib.metadata import version as package_version
 from threading import BoundedSemaphore
 
 import anyio
@@ -76,7 +77,7 @@ class MediaServer(MCPServer):
         )
 
 
-mcp = MediaServer("FFmpeg Media Processing")
+mcp = MediaServer("FFmpeg Media Processing", version=package_version("mcp"))
 
 
 if __name__ == "__main__":
