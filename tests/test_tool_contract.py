@@ -224,6 +224,24 @@ class ToolContractTest(unittest.TestCase):
         (self.inputs / "list.wav").write_text("ffconcat version 1.0\nfile source.wav\n", encoding="ascii")
         self.error(self.call("probe", {"input": "list.wav"}), "native_failure")
 
+    def test_still_verifier_and_failed_thumbnail_stages(self):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=96x64:d=1",
+                        "-c:v", "mpeg4", str(self.inputs / "clip.avi")], check=True, timeout=15)
+        args = {"input": "clip.avi", "output": "still.jpg", "timestamp_seconds": 0}
+        for method, stage in (("encode", "encode"), ("verify_jpeg", "derivative_probe")):
+            with patch.object(native.Native, method, side_effect=native.native_failure("fixture")):
+                failed = self.call("generate_thumbnail", args)
+                self.assertEqual(failed.structured_content["error"]["stage"], stage)
+                self.assertFalse((self.outputs / "still.jpg").exists())
+        self.assertFalse(self.call("generate_thumbnail", args).is_error)
+        data = (self.outputs / "still.jpg").read_bytes()
+        with patch.object(native.Native, "probe", side_effect=native.native_failure("no JPEG probe")):
+            (self.inputs / "still.jpg").write_bytes(data)
+            result = self.call("probe", {"input": "still.jpg"})
+            self.assertEqual(result.structured_content["media"]["streams"][0]["width"], 96)
+            (self.inputs / "still.jpg").write_bytes(data[:-10])
+            self.error(self.call("probe", {"input": "still.jpg"}), "native_failure")
+
     def test_video_workflows_produce_the_requested_output_profiles(self):
         subprocess.run([
             "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",

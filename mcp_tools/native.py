@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -55,12 +56,36 @@ class Native:
         except ValueError:
             raise native_failure("ffprobe returned invalid JSON.") from None
 
+    def verify_jpeg(self, source: LocalFile) -> dict:
+        """Decode a single still without image2 filename expansion or container detection."""
+        with source.path.open("rb") as stream:
+            if stream.read(3) != b"\xff\xd8\xff":
+                raise native_failure("The still has no JPEG header.")
+            stream.seek(-2, os.SEEK_END)
+            if stream.read(2) != b"\xff\xd9":
+                raise native_failure("The JPEG is incomplete.")
+        report = self.run("ffmpeg", [
+            *ENCODE_OPTIONS, "-protocol_whitelist", "file", *INPUT_LIMITS,
+            "-err_detect", "explode", "-threads", "1", "-f", "mjpeg", "-i", str(source.path),
+            "-map", "0:v:0", "-threads", "1", "-frames:v", "2", "-f", "framehash", "pipe:1",
+        ], source.fds)
+        geometry = re.search(rb"(?m)^#dimensions 0:\s*(\d+)x(\d+)", report)
+        if not geometry or len(re.findall(rb"(?m)^0,", report)) != 1:
+            raise native_failure("Expected one decodable JPEG frame.")
+        width, height = map(int, geometry.groups())
+        return {"streams": [{"index": 0, "codec_type": "video", "codec_name": "mjpeg",
+                             "width": width, "height": height}],
+                "format": {"format_name": "mjpeg", "size": source.path.stat().st_size}}
+
     def encode(self, source: LocalFile, target: LocalFile, args: list[str], seek: float,
-               duration: float | None, output_budget: int) -> None:
+               duration: float | None, output_budget: int, thumbnail: bool = False) -> bytes:
         before_input = ["-ss", fixed_seconds(seek)] if seek else []
+        if thumbnail:
+            # Seek near the frame. Keep media timestamps for the exact filter cut.
+            before_input = ["-copyts", "-start_at_zero", "-ss", str(int(seek))]
         time_limit = ["-t", fixed_seconds(duration)] if duration is not None else []
         output_limit = ["-fs", str(output_budget)] if os.name != "posix" else []
-        self.run("ffmpeg", [
+        return self.run("ffmpeg", [
             *ENCODE_OPTIONS,
             *INPUT_OPTIONS, "-threads", "1", *before_input, "-i", str(source.path),
             *OUTPUT_OPTIONS, "-sn", "-dn", *time_limit,

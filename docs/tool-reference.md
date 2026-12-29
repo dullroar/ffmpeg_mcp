@@ -131,3 +131,17 @@ tool above for each other supported operation.
 | `generate_thumbnail` with `timestamp: "00:02:30"` | Use the required `timestamp_seconds: 150` and a `.jpg` output. |
 | `compress_video` with `output_format`, `quality_preset`, or `max_bitrate` | Use a `.mp4` output and `profile: "mp4_share"` or omit the profile. Read the resulting size. |
 | A glob on another tool or a new output directory | Use a literal input on single-file tools. For a batch, create the directory and use `convert_audio`. Use `probe` for batch inspection. |
+
+### Verified thumbnails
+
+`generate_thumbnail` returns `requested.timestamp_seconds` and the selected
+frame's `actual.timestamp_seconds`, `actual.width` and `actual.height`.
+Times use the input timeline from the start of the media. Dimensions include
+display rotation. The server decodes the staged JPEG with the MJPEG decoder
+and checks the frame count and dimensions before publication. It never replaces
+the destination. For a JPEG still, `probe` can use this decoder if ffprobe
+cannot read the file.
+
+Check `error.stage` for source inspection (`source_probe`), frame selection
+(`seek`), encoding (`encode`), readback (`derivative_probe`) or publication
+(`publish`). Invalid tool arguments can fail before these stages.
