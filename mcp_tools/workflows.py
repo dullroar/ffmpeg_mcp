@@ -1,6 +1,8 @@
 """Implement bounded media tools and publish verified outputs."""
 
 import os
+import re
+from datetime import datetime, timezone
 import tempfile
 from collections import Counter
 from contextlib import nullcontext
@@ -185,6 +187,36 @@ def describe_stream(stream: dict) -> dict:
             profile=stream.get("profile"),
         )
     return result
+
+
+def date_evidence(probe: dict) -> dict:
+    """Retain ffprobe date values. Only compare instants with explicit offsets."""
+    rows = []
+    instants = set()
+    omitted = 0
+    sources = [("format", probe.get("format", {}))]
+    sources.extend((f"stream:{s['index']}", s) for s in probe.get("streams", []))
+    for source, record in sources:
+        for tag, raw in record.get("tags", {}).items():
+            if tag.lower() not in {"creation_time", "date", "com.apple.quicktime.creationdate"}:
+                continue
+            if not isinstance(raw, str) or len(raw) > 80 or not raw.isprintable():
+                omitted += 1
+                continue
+            offset = re.search(r"(Z|[+-][0-9]{2}:?[0-9]{2})$", raw) if ":" in raw else None
+            utc = None
+            if offset:
+                try:
+                    value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    if value.tzinfo is not None:
+                        utc = value.astimezone(timezone.utc).isoformat()
+                        instants.add(utc)
+                except (ValueError, OverflowError):
+                    pass
+            rows.append({"source": source, "tag": tag, "raw": raw,
+                         "offset": offset[0] if offset else None, "utc": utc})
+    return {"observations": rows, "omitted": omitted, "disagreement": len(instants) > 1,
+            "unresolved": sum(row["utc"] is None for row in rows)}
 
 
 def describe(probe: dict) -> dict:
@@ -495,8 +527,11 @@ def run(request: ProbeRequest) -> dict:
                     if problem:
                         raise problem
                     with pinned(source) as local:
-                        media = describe(native.probe(local))
+                        raw = native.probe(local)
+                        media = describe(raw)
                         duration = check_limits(media)
+                        if not output:
+                            media["date_evidence"] = date_evidence(raw)
                         if batch and duration is None:
                             raise invalid("Batch input requires a known duration.")
                         elapsed_media += duration or 0
