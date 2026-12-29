@@ -70,6 +70,33 @@ class StdioTest(unittest.TestCase):
                         "extract_subtitles", "burn_subtitles", "split_audio_channels",
                         "create_waveform", "trim_silence",
                     })
+                    # MCP-11. Compare the actual muxed evidence with native ffprobe.
+                    for day in (1, 2):
+                        path = source.parent / f"dated{day}.mp4"
+                        subprocess.run([
+                            "ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                            "color=black:s=32x32:d=1", "-c:v", "mpeg4", "-metadata",
+                            f"creation_time=2001-02-0{day}T04:05:06Z", "-metadata", "title=private",
+                            str(path),
+                        ], check=True, timeout=10)
+                    result = await session.call_tool("probe", {"input": "dated*.mp4"})
+                    self.assertFalse(result.isError, result.content)
+                    rows = result.structuredContent["results"]
+                    self.assertEqual(len(rows), 2)
+                    for row in rows:
+                        data = subprocess.run([
+                            "ffprobe", "-v", "error", "-show_format", "-of", "json",
+                            str(source.parent / row["input"]),
+                        ], check=True, capture_output=True, timeout=10)
+                        original = json.loads(data.stdout)["format"]["tags"]
+                        self.assertEqual(original["title"], "private")
+                        self.assertNotIn("private", str(row))
+                        evidence = row["media"]["date_evidence"]
+                        self.assertEqual(evidence["observations"][0]["raw"], original["creation_time"])
+                        self.assertEqual(evidence["observations"][0]["source"], "format")
+                        self.assertEqual(evidence["observations"][0]["offset"], "Z")
+                        self.assertFalse(evidence["disagreement"])
+
                     rejected = await session.call_tool("convert_audio", {
                         "input": str(source),
                         "output": str(output),

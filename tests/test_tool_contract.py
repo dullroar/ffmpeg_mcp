@@ -47,6 +47,15 @@ class ToolContractTest(unittest.TestCase):
         self.assertTrue(result.isError, result)
         self.assertEqual(result.structuredContent["error"]["code"], code)
 
+    def test_mcp_11_comparable_instants(self):
+        probe = {"format": {"tags": {"creation_time": "2020-01-01T01:00:00+01:00", "date": "2020"}},
+                 "streams": [{"index": 1, "tags": {"creation_time": "2020-01-01T00:00:00Z"}}]}
+        evidence = workflows.date_evidence(probe)
+        self.assertFalse(evidence["disagreement"])
+        self.assertEqual(evidence["unresolved"], 1)
+        probe["streams"][0]["tags"]["creation_time"] = "2020-01-02T00:00:00Z"
+        self.assertTrue(workflows.date_evidence(probe)["disagreement"])
+
     def test_discovery_has_flat_closed_schemas(self):
         tools = {tool.name: tool.inputSchema for tool in anyio.run(mcp.list_tools)}
         self.assertEqual(set(tools), {
