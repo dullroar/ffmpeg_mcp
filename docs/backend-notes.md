@@ -57,7 +57,9 @@ as an input option. Media tools read the matrix with ffprobe.
   and one process per call. Bound captured native output to 1 MiB per process.
   For waveform and silence trim, limit the processed range to 60 seconds.
   These are initial service limits. The media probes do not measure resource ceilings.
-- Probe with `ffprobe -v error -of json -show_format -show_streams -show_chapters`.
+- Above 32 MiB, the read-only `probe` tool uses PyAV with byte, seek,
+  stream and time limits. Treat its stream inventory as partial.
+  For smaller inputs and edit checks, probe with `ffprobe -v error -of json -show_format -show_streams -show_chapters`.
   Read `format_name`, `start_time`, `duration`, `size`, stream `index`,
   `codec_type`, `codec_name`, `disposition`, dimensions, sample aspect ratio,
   time base, frame rate, audio sample rate, channels, layout and display-matrix
@@ -109,7 +111,7 @@ to keep the corpus small.
 
 | Tool | Parameters and defaults | Backend and result check |
 | --- | --- | --- |
-| `probe` | Input file or bounded local glob | ffprobe JSON. Return the normalized subset above. The fixture has video 0, mono audio 1, default stereo audio 2, SRT 3 and one chapter. |
+| `probe` | Input file or bounded local glob | Use ffprobe JSON or the bounded PyAV report. Check `media.detection_partial`. The fixture has video 0, mono audio 1, default stereo audio 2, SRT 3 and one chapter. |
 | `convert_video` | `profile=mp4_playback\|mpeg2_ps`, default playback, optional video and audio indices | Select and encode explicitly. AVI → MPEG PS produced MPEG-2/yuv420p and stereo MP2. See duration checks below. |
 | `convert_audio` | `profile=flac_lossless\|mp3_podcast`, default FLAC, optional audio index, optional batch | 16- and 24-bit FLAC matched decoded PCM exactly. MP3 was 48 kHz stereo, 3.024 s for the 3 s source. |
 | `extract_audio` | Optional audio index and FLAC or MP3 profile, default FLAC. `start_seconds=0`, optional `duration_seconds` to limit the remainder | Explicit audio map and input `-ss` with output `-t`. Stereo index 2, 1.4 s offset and 0.8 s length gave 0.799833 s of FLAC. |
