@@ -16,13 +16,14 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
   Use the extension shown for the chosen output. MP4 playback uses H.264
   with the medium preset, CRF 20, and yuv420p. When audio is present, it uses
   128 kb/s AAC at 48 kHz stereo.
-- Use absolute local paths or paths relative to your home directory. Set
-  `input_root` and `output_root` to narrow the directories for a single call.
-  This includes all clips, subtitle files and generated channel names.
-  `FFMPEG_MCP_INPUT_ROOT` and `FFMPEG_MCP_OUTPUT_ROOT` restrict access if set.
-  The Docker image sets both to `/media`. Paths can contain up to 1,024
-  characters. Create output directories first. Publication requires a hard
-  link or an atomic rename that cannot replace another file.
+- Relative paths start at your home directory unless the host sets
+  `FFMPEG_MCP_INPUT_ROOT` or `FFMPEG_MCP_OUTPUT_ROOT`. The Docker image
+  sets both to `/media`. Set `input_root` or `output_root` to select a narrower
+  base for one call. Absolute paths must also stay within the selected roots.
+  These rules cover all clips, subtitle files and generated channel names.
+  Paths can contain up to 1,024 characters. Create output directories first.
+  Publication requires a hard link or an atomic rename that cannot replace
+  another file.
 - `include_hidden`, `allow_hydration` and `allow_appdata_write` default to
   `false`. See the [README](../README.md) for the local storage policy.
 - A file must be nonempty and at most 1 GiB. The backend accepts AVI,
@@ -62,12 +63,14 @@ report selected streams, discarded subtitle indices, and discarded chapter
 IDs. A join gives this information in `sources`. Missing measurements can
 be `null`.
 
-MCP-11 adds `media.date_evidence` to each successful probe. It lists
+Each successful probe returns `media.date_evidence`. Its `observations` list records
 `creation_time`, `date` and `com.apple.quicktime.creationdate` from the
 format and streams. Raw values and offsets are those returned by ffprobe.
 The muxer or reader can normalize an original offset. Only explicit zoned
 instants contribute to `disagreement`. Check `unresolved` and `omitted`
-before comparing. A container timestamp does not establish a capture date.
+before comparing. `omitted` counts non-string values, nonprintable text and
+values over 80 characters. `unresolved` counts observations without a UTC
+instant. A container timestamp does not establish a capture date.
 
 A glob returns `results` in sorted input order, even for one match. Check
 `ok` on every entry. A write stages and verifies its output before publishing
@@ -139,8 +142,9 @@ frame's `actual.timestamp_seconds`, `actual.width` and `actual.height`.
 Times use the input timeline from the start of the media. Dimensions include
 display rotation. The server decodes the staged JPEG with the MJPEG decoder
 and checks the frame count and dimensions before publication. It never replaces
-the destination. For a JPEG still, `probe` can use this decoder if ffprobe
-cannot read the file.
+the destination. For a `.jpg` or `.jpeg` input, `probe` tries this decoder
+if ffprobe returns `native_failure`. A single still can have no duration.
+Probe it by exact path because a glob requires a known duration for each match.
 
 Check `error.stage` for source inspection (`source_probe`), frame selection
 (`seek`), encoding (`encode`), readback (`derivative_probe`) or publication

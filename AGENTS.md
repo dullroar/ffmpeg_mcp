@@ -4,8 +4,8 @@ A thin MCP adapter over the installed FFmpeg and ffprobe binaries.
 
 ## Media work
 
-For local video or audio inspection, conversion, editing, or previews, prefer
-`ffmpeg_mcp` first. Use the typed tools and check the measured results. Report
+Prefer `ffmpeg_mcp` for local video or audio inspection, conversion, editing,
+or previews. Choose a typed tool and check the measured results. Report
 missing workflows with a concrete input and expected output. See the
 [tool reference](docs/tool-reference.md) for the live arguments and limits.
 
@@ -54,9 +54,9 @@ Do not duplicate a fact across layers. Correct its canonical source.
   `plans/for-each-plan/` to start a plan. State the goal and loop prompt in `goal.md`, the approach
   in `plan.md`, and numbered requirements and protected checks in `spec.md`. Give each step its
   own file in `steps/` and list the requirements that it covers.
-- Once its spec is approved, proceed through the steps without asking permission for routine work. Failed tests and dead ends inside scope: diagnose, repair, continue. Return to the user only for a new decision: contradictory requirements, scope expansion, or an action outside the spec's delegated authority.
-- Acceptance checks named in the spec are protected. Never weaken, skip or delete one to get green; if one cannot pass as written, escalate.
-- Parallel steps must have no dependency between them and no overlapping `touches`; if independence is uncertain, serialize. After parallel steps merge, run the spec's combined validation.
+- After spec approval, continue routine work without further permission. Diagnose and fix failures within scope. Ask for a decision if requirements conflict, scope expands or an action exceeds the spec's authority.
+- Every acceptance check in the spec is protected. Do not weaken, skip or delete a check. Escalate if a check cannot pass as written.
+- Run steps in parallel only when they have no dependency on each other and their `touches` do not overlap. If unsure, run them in sequence. After parallel steps merge, run the spec's combined validation.
 - A step is done only with recorded evidence. Report unavailable verification honestly. Record work
   that remains and any blocker under **Resume notes** so another agent can continue from the files.
 - Retiring a rule, correcting documentation, and tolerating a known violation are different outcomes; record which one (see `plans/for-each-plan/spec.md`).
