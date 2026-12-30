@@ -45,7 +45,7 @@ as an input option. Media tools read the matrix with ffprobe.
   rules. Use server-generated staging names for filter inputs and concat
   manifests. Supply no caller text to a native filter expression or manifest.
   Resolve artifact collisions before any write.
-- Limit each input to 1 GiB. Limit single-file duration to 1,800 seconds, coded
+- Limit each edit input to 1 GiB. See [large probes](tool-reference.md#large-archive-probes) for read limits. Limit single-file duration to 1,800 seconds, coded
   video to 3840×2160 or 2160×3840 at 60 fps, and selectable audio to mono or
   stereo at up to 96 kHz. Limit each input to 32 streams and 100 chapters.
   Reject timed work if the selected stream and container give no usable time

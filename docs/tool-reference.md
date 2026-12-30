@@ -26,8 +26,8 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
   another file.
 - `include_hidden`, `allow_hydration` and `allow_appdata_write` default to
   `false`. See the [README](../README.md) for the local storage policy.
-- A file must be nonempty and at most 1 GiB. The backend accepts AVI,
-  MOV/MP4, Matroska/WebM, MPEG program and transport streams, WAV, FLAC, MP3,
+- Inputs must be nonempty. Edits accept at most 1 GiB. The backend accepts ASF (WMV/WMA), AVI,
+  MOV/MP4/3GP, Matroska/WebM, MPEG program and transport streams, WAV, FLAC, MP3,
   AAC, Ogg, and JPEG as regular media inputs. Each input can have up to 32
   streams and 100 chapters. The video limits are 3840 pixels on the long
   side, 2160 on the short side, and 60 fps.
@@ -43,7 +43,7 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
   end offsets range from 0 through 1,800 seconds. Positive lengths must be
   at least one microsecond. A range includes the start and excludes the end.
   Timed work needs usable duration information. The input and aggregate
-  duration limit is 1,800 seconds. Batches and joins need known durations.
+  duration limit for edits is 1,800 seconds. Audio batches and joins need known durations.
 - Only `probe` and `convert_audio` accept globs. Use `*` or `?` in the last
   path component. The server scans up to 4,096 directory entries and accepts
   up to 16 matches. For audio conversion, supply an existing directory as
@@ -52,6 +52,16 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
   per call. The native job has up to 600 seconds, each ffprobe invocation up
   to 30 seconds, and captured native output up to 1 MiB per process. Staged
   outputs must stay below the remaining 512 MiB budget for the call.
+
+## Large archive probes
+
+Use `probe` for local videos of any length. Above 32 MiB a separate PyAV
+process lets FFmpeg seek to late indexes. It can read up to 32 MiB, seek
+256 times and inspect 32 streams in 30 seconds. Its JSON limit is 512 KiB.
+A metered limit returns `resource_limit`. Check `media.io` for actual reads
+and seeks. These samples always set `media.detection_partial`. They can omit
+chapters, rotation and stream properties. Do not infer equality from matching
+stream reports. Small inputs use ffprobe. Globs never hydrate cloud files.
 
 ## Results and errors
 
@@ -144,7 +154,7 @@ display rotation. The server decodes the staged JPEG with the MJPEG decoder
 and checks the frame count and dimensions before publication. It never replaces
 the destination. For a `.jpg` or `.jpeg` input, `probe` tries this decoder
 if ffprobe returns `native_failure`. A single still can have no duration.
-Probe it by exact path because a glob requires a known duration for each match.
+A probe glob can include it.
 
 Check `error.stage` for source inspection (`source_probe`), frame selection
 (`seek`), encoding (`encode`), readback (`derivative_probe`) or publication

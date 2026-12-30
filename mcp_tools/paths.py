@@ -92,7 +92,7 @@ def is_glob(path: Path) -> bool:
     return "*" in path.name or "?" in path.name
 
 
-def expand(path: Path, directory: Path) -> list[Path]:
+def expand(path: Path, directory: Path, *, probe=False) -> list[Path]:
     if not is_glob(path):
         return [path]
     parent = resolve(path.parent, directory)
@@ -106,8 +106,9 @@ def expand(path: Path, directory: Path) -> list[Path]:
                     continue
                 try:
                     fs.check(parent / entry.name, discover=True)
-                except fs.Denied:
-                    continue
+                except fs.Denied as exc:
+                    if not probe or exc.code != "hydration_required":
+                        continue
                 matches.append(path.parent / entry.name)
                 if len(matches) > MAX_BATCH_FILES:
                     raise invalid("The glob exceeds the limit of 16 inputs.")
@@ -125,10 +126,10 @@ class LocalFile:
 
 
 @contextmanager
-def pinned(path: Path, *, directory: bool = False):
+def pinned(path: Path, *, directory: bool = False, probe=False):
     """Keep the validated object open during native operations on Linux."""
     if not Path("/proc/self/fd").is_dir():
-        _check_type(path.stat(), directory)
+        _check_type(path.stat(), directory, probe)
         yield LocalFile(path)
         return
 
@@ -140,19 +141,21 @@ def pinned(path: Path, *, directory: bool = False):
             if directory or index < len(path.parts):
                 entry_flags |= os.O_DIRECTORY
             else:
-                _check_type(os.stat(part, dir_fd=descriptor, follow_symlinks=False), directory=False)
+                _check_type(os.stat(part, dir_fd=descriptor, follow_symlinks=False), directory=False, probe=probe)
             child = os.open(part, entry_flags, dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child
-        _check_type(os.fstat(descriptor), directory)
+        _check_type(os.fstat(descriptor), directory, probe)
         yield LocalFile(Path("/proc/self/fd") / str(descriptor), (descriptor,))
     finally:
         os.close(descriptor)
 
 
-def _check_type(details: os.stat_result, directory: bool) -> None:
+def _check_type(details: os.stat_result, directory: bool, probe=False) -> None:
     if directory:
         if not stat.S_ISDIR(details.st_mode):
             raise invalid("The output or glob directory must already exist.")
-    elif not stat.S_ISREG(details.st_mode) or not 0 < details.st_size <= MAX_INPUT_BYTES:
+    elif not stat.S_ISREG(details.st_mode) or details.st_size <= 0:
+        raise invalid("The input must be a nonempty regular file.")
+    elif not probe and details.st_size > MAX_INPUT_BYTES:
         raise invalid("The input must be a nonempty regular file of at most 1 GiB.")

@@ -18,7 +18,7 @@ MAX_OUTPUT_BYTES = 512 << 20
 MAX_CAPTURE_BYTES = 1 << 20
 MAX_PIXELS = 3840 * 2160
 MEMORY_OPTIONS = ["-max_alloc", str(128 << 20)]
-MEDIA_FORMATS = "avi,mov,matroska,webm,mpeg,mpegts,wav,flac,mp3,aac,ogg,jpeg_pipe"
+MEDIA_FORMATS = "asf,avi,mov,matroska,webm,mpeg,mpegts,wav,flac,mp3,aac,ogg,jpeg_pipe"
 INPUT_LIMITS = [
     "-max_streams", "32", "-max_pixels", str(MAX_PIXELS),
     "-probesize", str(5 << 20), "-analyzeduration", "5000000",
@@ -55,6 +55,31 @@ class Native:
             return json.loads(output)
         except ValueError:
             raise native_failure("ffprobe returned invalid JSON.") from None
+
+    def archive_probe(self, source: LocalFile) -> dict:
+        from ._probe import MAX_READ, MAX_SEEKS, MAX_STREAMS
+        worker = Path(__file__).with_name("_probe.py").resolve()
+        try:
+            data = self.run(sys.executable, ["-I", str(worker), str(source.path), MEDIA_FORMATS],
+                            source.fds)
+        except ToolError as exc:
+            if "time limit" in str(exc):
+                raise ToolError("resource_limit", "Probe exceeded its 30 second or job deadline.") from None
+            if "response limit" in str(exc):
+                raise ToolError("resource_limit", "Probe exceeded its response limit.") from None
+            raise
+        try:
+            report = json.loads(data)
+        except ValueError:
+            raise native_failure("Invalid probe response.") from None
+        if "limit" in report:
+            bound = report["limit"]
+            maximum = dict(bytes=MAX_READ, seeks=MAX_SEEKS, streams=MAX_STREAMS,
+                           response_bytes=512 << 10)[bound]
+            raise ToolError("resource_limit", f"Probe reached {bound} limit {maximum}.")
+        if "error" in report:
+            raise native_failure("FFmpeg could not inspect the media.")
+        return report
 
     def verify_jpeg(self, source: LocalFile) -> dict:
         """Decode a single still without image2 filename expansion or container detection."""
@@ -94,7 +119,7 @@ class Native:
 
     def run(self, executable: str, args: list[str], fds: tuple[int, ...],
             *, file_limit: int | None = None, cwd: Path | None = None) -> bytes:
-        timeout = min(30 if executable == "ffprobe" else MAX_JOB_SECONDS,
+        timeout = min(30 if executable in ("ffprobe", sys.executable) else MAX_JOB_SECONDS,
                       self.deadline - monotonic())
         if timeout <= 0:
             raise native_failure("The call reached its time limit.")
@@ -139,5 +164,5 @@ class Native:
             if any(marker in output for marker in (b"Unknown encoder", b"No such filter",
                                                    b"is not a suitable output format")):
                 raise ToolError("unsupported_capability", "FFmpeg lacks a feature required by the profile.")
-            raise native_failure(f"{executable} could not process the media.")
+            raise native_failure("The backend could not process the media.")
         return bytes(output)
