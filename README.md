@@ -42,6 +42,34 @@ The container user needs read access to inputs and write access to the output
 directory. Both media roots are `/media` inside the container. Keep stdin open
 with `-i`.
 
+## Build a local trip archive
+
+Start with local copies of OneDrive files, a DOCX export from Google Docs
+and a Google Takeout ZIP of Google Photos. The servers work on local files.
+They do not sign in to cloud accounts or sync them.
+
+Register the servers you need as separate stdio entries in one MCP host.
+Use each project's setup instructions. The host calls the tools in sequence
+and passes file paths between them. Keep originals, extracted files and
+derivatives in separate directories. Check each server's permitted roots with
+`list_roots` where available. For example, the ZIP output directory must be
+within the photo server's input roots for it to read extracted photos.
+
+| Server | Role in the archive |
+| --- | --- |
+| [archive_mcp](https://github.com/dullroar/archive_mcp) | Review a ZIP extraction plan, then extract and verify the selected files. |
+| [metadata_mcp](https://github.com/dullroar/metadata_mcp) | Inspect files and compare selected metadata before and after conversion. |
+| [pandoc_mcp](https://github.com/dullroar/pandoc_mcp) | Convert a travel journal from DOCX to Markdown. |
+| [vips_mcp](https://github.com/dullroar/vips_mcp) | Make photo thumbnails and check their dimensions and orientation. |
+| `ffmpeg_mcp` (this server) | Probe video and audio files and make viewing or listening copies. |
+| [gpx_mcp](https://github.com/dullroar/gpx_mcp) | Validate GPX tracks and summarize distances and times. |
+| [mbox_mcp](https://github.com/dullroar/mbox_mcp) | Inspect a limited set of messages from a Takeout mailbox and export selected mail locally. |
+
+For a Google Photos video, ask `metadata` to inspect the file and read the
+fields you want to keep. Call `probe` before and after `convert_video`.
+Compare duration, dimensions and audio streams. Check the same metadata
+fields on the new copy and report any losses.
+
 ## Example requests
 
 Use these requests with synthetic files under the input root. Each JSON object
