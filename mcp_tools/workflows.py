@@ -103,7 +103,7 @@ class RemuxRequest(VideoAudioRequest):
 
 
 TOOLS = {
-    "probe": (ProbeRequest, "Inspect a local media file or a bounded glob."),
+    "probe": (ProbeRequest, "Inspect local video/audio or a glob, including large WMV/ASF, MOV, MP4, 3GP, AVI and WebM. Check detection_partial. Use stream indices for edits up to 1 GiB. Pass a generated JPEG to VIPS get_info."),
     "convert_video": (ConvertVideoRequest, "Make a playback MP4 or legacy MPEG program stream."),
     "convert_audio": (ConvertAudioRequest, "Convert one audio file or a bounded glob to FLAC or MP3."),
     "extract_audio": (ExtractAudioRequest, "Extract a selected audio stream or time range."),
@@ -444,7 +444,7 @@ def preflight(source: Path, input_root: Path, output: Path | None, output_parent
               duplicate_targets: Counter) -> Path:
     fs.check(source)
     source = resolve(source, input_root)
-    with pinned(source):
+    with pinned(source, probe=output is None):
         pass
     if output:
         fs.check(output, output=True)
@@ -524,7 +524,7 @@ def run(request: ProbeRequest) -> dict:
     batch = is_glob(pattern)
     if batch and type(request) not in (ProbeRequest, ConvertAudioRequest):
         raise invalid("This tool requires a single input file.")
-    sources = expand(pattern, input_root)
+    sources = expand(pattern, input_root, probe=type(request) is ProbeRequest)
 
     outputs = [None] * len(sources)
     parent = nullcontext(None)
@@ -554,6 +554,11 @@ def run(request: ProbeRequest) -> dict:
                 if output:
                     label["output"] = output.relative_to(output_root).as_posix()
                 try:
+                    if batch and not output:
+                        try:
+                            fs.check(source, discover=True)
+                        except fs.Denied as exc:
+                            raise ToolError(exc.code, "The file is not available for discovery.") from None
                     canonical = preflight(source, input_root, output, output_parent, duplicate_targets)
                     candidates.append((label, canonical, output, None))
                 except (ToolError, OSError) as error:
@@ -565,9 +570,11 @@ def run(request: ProbeRequest) -> dict:
                 try:
                     if problem:
                         raise problem
-                    with pinned(source) as local:
+                    with pinned(source, probe=output is None) as local:
                         with thumbnail_stage(request, "source_probe"):
-                            if type(request) is ProbeRequest and source.suffix.lower() in (".jpg", ".jpeg"):
+                            if output is None and local.path.stat().st_size > 32 << 20:
+                                raw = native.archive_probe(local)
+                            elif type(request) is ProbeRequest and source.suffix.lower() in (".jpg", ".jpeg"):
                                 try:
                                     raw = native.probe(local)
                                 except ToolError as exc:
@@ -577,10 +584,14 @@ def run(request: ProbeRequest) -> dict:
                             else:
                                 raw = native.probe(local)
                             media = describe(raw)
-                            duration = check_limits(media)
+                            duration = check_limits(media) if output else None
                         if not output:
                             media["date_evidence"] = date_evidence(raw)
-                        if batch and duration is None:
+                            media["detection_partial"] = "io" in raw or not media["duration_seconds"] or any(
+                                not stream["codec"] for stream in media["streams"])
+                            if "io" in raw:
+                                media["io"] = raw["io"]
+                        if output and batch and duration is None:
                             raise invalid("Batch input requires a known duration.")
                         elapsed_media += duration or 0
                         if elapsed_media > MAX_SECONDS:

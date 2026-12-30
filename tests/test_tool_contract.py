@@ -271,3 +271,70 @@ class ToolContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ArchiveProbeTest(unittest.TestCase):
+    def test_sparse_batch_and_late_index(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ", {
+            "FFMPEG_MCP_INPUT_ROOT": temp, "FFMPEG_MCP_OUTPUT_ROOT": temp,
+        }):
+            root = Path(temp)
+            small = root / "small.mp4"
+            for target, codec in [(small, "mpeg4"), (root / "large.wmv", "wmv2")]:
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                "color=blue:s=96x64:d=1", "-c:v", codec, str(target)],
+                               check=True, timeout=15)
+            with (root / "large.wmv").open("ab") as file:
+                file.truncate((1 << 30) + 1)
+            data = small.read_bytes()
+            index = data.index(b"moov") - 4
+            with (root / "late.mp4").open("wb") as file:
+                file.write(data[:index])
+                file.write((1 << 30).to_bytes(4, "big") + b"free")
+                file.seek(index + (1 << 30))
+                file.write(data[index:])
+            (root / "empty.mov").touch()
+            (root / "broken.mov").write_bytes(data[:12])
+            result = workflows.run(workflows.ProbeRequest(input="*"))
+            rows = {entry["input"]: entry for entry in result["results"]}
+            self.assertFalse(rows["empty.mov"]["ok"])
+            self.assertFalse(rows["broken.mov"]["ok"])
+            self.assertTrue(rows["small.mp4"]["ok"])
+            for name in ("large.wmv", "late.mp4"):
+                self.assertTrue(rows[name]["ok"], rows[name])
+                media = rows[name]["media"]
+                self.assertGreater(media["size_bytes"], 1 << 30)
+                self.assertTrue(media["detection_partial"])
+                self.assertLessEqual(media["io"]["bytes_read"], 32 << 20)
+                self.assertLessEqual(media["io"]["seeks"], 256)
+                self.assertEqual(media["streams"][0]["width"], 96)
+                with self.assertRaisesRegex(paths.ToolError, "1 GiB"):
+                    workflows.run(workflows.ConvertVideoRequest(input=name, output="copy.mp4"))
+            self.assertEqual(len(list(root.iterdir())), 5)
+
+    def test_placeholder_is_reported_without_opening(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ", {"FFMPEG_MCP_INPUT_ROOT": temp}):
+            path = Path(temp) / "cloud.wmv"
+            path.touch()
+            original = paths.fs.check
+
+            def check(candidate, **options):
+                if candidate.name == path.name:
+                    raise paths.fs.Denied("hydration_required")
+                return original(candidate, **options)
+
+            with patch.object(paths.fs, "check", check), patch.object(workflows, "pinned") as pin:
+                result = workflows.run(workflows.ProbeRequest(input="*.wmv"))
+                self.assertEqual(result["results"][0]["error"]["code"], "hydration_required")
+                pin.assert_not_called()
+
+    def test_hard_io_bounds(self):
+        import io
+        from mcp_tools import _probe
+        meter = _probe.Meter(io.BytesIO(b"abcdef"))
+        with patch.object(_probe, "MAX_READ", 3), patch.object(_probe, "MAX_SEEKS", 1):
+            self.assertEqual(meter.read(5), b"abc")
+            meter.seek(0)
+            with self.assertRaises(OSError):
+                meter.read(1)
+            with self.assertRaises(OSError):
+                meter.seek(0)
