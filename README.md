@@ -11,9 +11,9 @@ migration from the old API.
 
 ## Start over stdio
 
-Run these commands from the repository root on Linux. Put the inputs in
-`media/` and create any output subdirectories before making a call. Install
-`ffmpeg` and `ffprobe` on `PATH`.
+Use Python 3.11 or later for MCP 2.4.1. Install `ffmpeg` and `ffprobe` on
+`PATH`. Run these commands from the repository root on Linux. Put the inputs
+in `media/` and create any output subdirectories before making a call.
 
 ```bash
 python3 -m venv .venv
