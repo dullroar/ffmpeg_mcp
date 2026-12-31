@@ -16,17 +16,20 @@ from mcp_tools.paths import ToolError, configured
 slots = BoundedSemaphore(2)
 TOOLS = workflows.TOOLS | expanded.TOOLS | {
     "list_roots": (workflows.ToolRequest, "List currently authorized local input and output roots."),
+    "list_media_formats": (workflows.ToolRequest, "Check installed readers and test named audio and video conversion profiles. Show extensions and batch limits."),
 }
 
 
-def schema(name, model):
+def schema(model):
     result = model.model_json_schema()
-    if name != "list_roots":
+    if model is not workflows.ToolRequest:
         result["properties"].update(fs.properties())
     return result
 
 
 def dispatch(name, request, options):
+    if name == "list_media_formats":
+        return workflows.list_media_formats()
     with fs.scope(**options):
         if name == "list_roots":
             return fs.list_roots(inputs=configured(), outputs=configured(output=True))
@@ -45,7 +48,7 @@ def error_result(error: ToolError) -> CallToolResult:
 class MediaServer(MCPServer):
     async def list_tools(self) -> list[Tool]:
         return [
-            Tool(name=name, description=description, input_schema=schema(name, model))
+            Tool(name=name, description=description, input_schema=schema(model))
             for name, (model, description) in TOOLS.items()
         ]
 
@@ -55,7 +58,7 @@ class MediaServer(MCPServer):
         model, _ = TOOLS[name]
         try:
             arguments = arguments.copy()
-            options = {} if name == "list_roots" else fs.pop_options(arguments)
+            options = {} if model is workflows.ToolRequest else fs.pop_options(arguments)
             request = model.model_validate(arguments)
         except (ValidationError, fs.Denied):
             return error_result(ToolError("invalid_input", "The arguments do not match the tool schema."))

@@ -2,22 +2,27 @@
 
 import os
 import re
-from datetime import datetime, timezone
 import tempfile
+import wave
 from collections import Counter
+from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
 from fractions import Fraction
 from math import floor, isfinite
 from pathlib import Path
-from typing import Annotated, Literal
+from time import monotonic
+from typing import Annotated, Literal, get_args
+from unicodedata import normalize
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import mcp_fs_policy as fs
 
-from .native import MAX_OUTPUT_BYTES, MAX_SECONDS, Native, fixed_seconds, native_failure
+from .native import INPUT_EXTENSIONS, MAX_OUTPUT_BYTES, MAX_SECONDS, Native, fixed_seconds, native_failure
 from .paths import (
-    MAX_PATH_LENGTH, LocalFile, ToolError, conflict, expand, invalid, is_glob,
+    MAX_BATCH_FILES, MAX_DIRECTORY_ENTRIES, MAX_INPUT_BYTES, MAX_PATH_LENGTH,
+    LocalFile, ToolError, conflict, expand, invalid, is_glob,
     local_path, pinned, resolve,
 )
 
@@ -104,8 +109,8 @@ class RemuxRequest(VideoAudioRequest):
 
 TOOLS = {
     "probe": (ProbeRequest, "Inspect local video/audio or a glob, including large WMV/ASF, MOV, MP4, 3GP, AVI and WebM. Check detection_partial. Use stream indices for edits up to 1 GiB. Pass a generated JPEG to VIPS get_info."),
-    "convert_video": (ConvertVideoRequest, "Make a playback MP4 or legacy MPEG program stream."),
-    "convert_audio": (ConvertAudioRequest, "Convert one audio file or a bounded glob to FLAC or MP3."),
+    "convert_video": (ConvertVideoRequest, "Convert one video or a bounded glob to MP4 or MPEG. Use an existing output directory for a glob. Check list_media_formats."),
+    "convert_audio": (ConvertAudioRequest, "Convert one audio file or a bounded glob to FLAC or MP3. Use an existing output directory for a glob. Check list_media_formats."),
     "extract_audio": (ExtractAudioRequest, "Extract a selected audio stream or time range."),
     "generate_thumbnail": (ThumbnailRequest, "Save a verified JPEG frame. Report requested and actual seconds and oriented dimensions."),
     "compress_video": (CompressVideoRequest, "Make a smaller sharing MP4 with the fixed sharing profile."),
@@ -441,8 +446,8 @@ class Encoding:
 
 
 def preflight(source: Path, input_root: Path, output: Path | None, output_parent: LocalFile | None,
-              duplicate_targets: Counter) -> Path:
-    fs.check(source)
+              duplicate_targets: Mapping[Path, int], *, batch=False) -> Path:
+    fs.check(source, discover=batch)
     source = resolve(source, input_root)
     with pinned(source, probe=output is None):
         pass
@@ -519,10 +524,69 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
         }
 
 
+def list_media_formats() -> dict:
+    """Try each converter with its real encoder, muxer and staged verification."""
+    native = Native()
+    native.deadline = min(native.deadline, monotonic() + 30)
+    inputs = native.conversion_inputs()
+    profiles = {}
+    outputs = set()
+    try:
+        with tempfile.TemporaryDirectory(prefix="ffmpeg-mcp-formats-") as directory:
+            root = Path(directory)
+            audio = LocalFile(root / "sample.wav")
+            with wave.open(str(audio.path), "wb") as stream:
+                stream.setparams((1, 2, 8000, 0, "NONE", ""))
+                stream.writeframes(b"\0\0" * 4000)
+            for tool in ("convert_audio", "convert_video"):
+                model, _ = TOOLS[tool]
+                field = model.model_fields["profile"]
+                source = audio if tool == "convert_audio" else LocalFile(root / "sample.avi")
+                try:
+                    if tool == "convert_video":
+                        native.sample_video(audio, source)
+                    media = describe(native.probe(source))
+                    check_limits(media)
+                    select(media, "audio", None)
+                except ToolError:
+                    media = None
+                for name in get_args(field.annotation):
+                    suffix = EXTENSIONS[name]
+                    target = root / (name + suffix)
+                    request = model(input=source.path.name, output=target.name, profile=name)
+                    row = profiles[name] = dict(tool=tool, format=suffix[1:], extension=suffix, batch=True,
+                                                default=name == field.default, available=False)
+                    if tool == "convert_video":
+                        row["requires"] = "Video with optional audio"
+                    elif name == "flac_lossless":
+                        row["requires"] = "Integer PCM or FLAC audio up to 24 bits"
+                    else:
+                        row["requires"] = "Audio"
+                    if media is None:
+                        row["reason"] = "sample_unavailable"
+                        continue
+                    try:
+                        result = publish(native, source, target, LocalFile(root), request, media, 1 << 20)
+                    except ToolError as error:
+                        row["reason"] = error.code
+                        continue
+                    artifact = result["artifact"]
+                    row.update(available=True, container=artifact["container"],
+                               codecs=[stream["codec"] for stream in artifact["streams"]])
+                    outputs.add(row["format"])
+    except OSError:
+        raise native_failure("The format check could not use temporary storage.") from None
+    return dict(ok=True, inputs=inputs, input_extensions={name: INPUT_EXTENSIONS[name] for name in inputs},
+                outputs=sorted(outputs), profiles=profiles,
+                limits=dict(max_batch_files=MAX_BATCH_FILES, max_directory_entries=MAX_DIRECTORY_ENTRIES,
+                            max_input_bytes=MAX_INPUT_BYTES, max_output_bytes=MAX_OUTPUT_BYTES,
+                            max_total_seconds=MAX_SECONDS))
+
+
 def run(request: ProbeRequest) -> dict:
     input_root, pattern = local_path(request.input, glob=True)
     batch = is_glob(pattern)
-    if batch and type(request) not in (ProbeRequest, ConvertAudioRequest):
+    if batch and type(request) not in (ProbeRequest, ConvertAudioRequest, ConvertVideoRequest):
         raise invalid("This tool requires a single input file.")
     sources = expand(pattern, input_root, probe=type(request) is ProbeRequest)
 
@@ -542,7 +606,10 @@ def run(request: ProbeRequest) -> dict:
         parent = pinned(output_dir, directory=True)
 
     native = Native()
-    duplicate_targets = Counter(outputs)
+    # A Windows volume can also be mounted on a case-sensitive host.
+    names = {path: normalize("NFC", path.name).casefold() for path in outputs if path}
+    counts = Counter(names[path] for path in outputs if path)
+    duplicate_targets = {path: counts[name] for path, name in names.items()}
     outcomes = []
     elapsed_media = 0.0
     budget = MAX_OUTPUT_BYTES
@@ -554,13 +621,13 @@ def run(request: ProbeRequest) -> dict:
                 if output:
                     label["output"] = output.relative_to(output_root).as_posix()
                 try:
-                    if batch and not output:
-                        try:
-                            fs.check(source, discover=True)
-                        except fs.Denied as exc:
-                            raise ToolError(exc.code, "The file is not available for discovery.") from None
-                    canonical = preflight(source, input_root, output, output_parent, duplicate_targets)
+                    canonical = preflight(source, input_root, output, output_parent, duplicate_targets, batch=batch)
                     candidates.append((label, canonical, output, None))
+                except fs.Denied as exc:
+                    if not batch:
+                        raise
+                    code = "hydration_required" if exc.code == "hydration_required" else "invalid_input"
+                    candidates.append((label, None, output, ToolError(code, "The file is not available for this batch.")))
                 except (ToolError, OSError) as error:
                     problem = error if isinstance(error, ToolError) else invalid("The input cannot be opened.")
                     if isinstance(request, ThumbnailRequest):

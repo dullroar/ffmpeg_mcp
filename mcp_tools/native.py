@@ -18,7 +18,14 @@ MAX_OUTPUT_BYTES = 512 << 20
 MAX_CAPTURE_BYTES = 1 << 20
 MAX_PIXELS = 3840 * 2160
 MEMORY_OPTIONS = ["-max_alloc", str(128 << 20)]
-MEDIA_FORMATS = "asf,avi,mov,matroska,webm,mpeg,mpegts,wav,flac,mp3,aac,ogg,jpeg_pipe"
+# Extension examples for each permitted reader. The native probe identifies the container.
+INPUT_EXTENSIONS = {
+    "asf": [".asf", ".wmv", ".wma"], "avi": [".avi"], "mov": [".mov", ".mp4", ".m4a", ".3gp"],
+    "matroska": [".mkv", ".mka"], "webm": [".webm"], "mpeg": [".mpg", ".mpeg", ".vob"],
+    "mpegts": [".ts", ".m2ts"], "wav": [".wav"], "flac": [".flac"], "mp3": [".mp3"],
+    "aac": [".aac"], "ogg": [".ogg", ".oga", ".opus"], "jpeg_pipe": [".jpg", ".jpeg"],
+}
+MEDIA_FORMATS = ",".join(INPUT_EXTENSIONS)
 INPUT_LIMITS = [
     "-max_streams", "32", "-max_pixels", str(MAX_PIXELS),
     "-probesize", str(5 << 20), "-analyzeduration", "5000000",
@@ -42,6 +49,28 @@ def fixed_seconds(value: float) -> str:
 class Native:
     def __init__(self):
         self.deadline = monotonic() + MAX_JOB_SECONDS
+
+    def conversion_inputs(self) -> list[str]:
+        """Report only allowed demuxers that both the reader and converter list."""
+        names = set(INPUT_EXTENSIONS)
+        for program in ("ffprobe", "ffmpeg"):
+            listing = self.run(program, ["-hide_banner", "-demuxers"], ())
+            installed = set()
+            for group in re.findall(rb"(?m)^\s*D\s+([a-z0-9_,]+)\s", listing):
+                installed.update(group.decode("ascii").split(","))
+            if not installed:
+                raise native_failure("The backend did not list any input formats.")
+            names &= installed
+        return sorted(names)
+
+    def sample_video(self, audio: LocalFile, target: LocalFile) -> None:
+        """Make a small test clip with both stream types in private scratch space."""
+        limit = 1 << 20
+        self.run("ffmpeg", [
+            *ENCODE_OPTIONS, "-f", "lavfi", "-i", "color=blue:s=64x48:r=25:d=0.5",
+            *INPUT_OPTIONS, "-i", str(audio.path), *OUTPUT_OPTIONS, "-t", "0.5",
+            "-c:v", "rawvideo", "-c:a", "copy", "-fs", str(limit), "-f", "avi", str(target.path),
+        ], (), file_limit=limit)
 
     def probe(self, source: LocalFile, *, formats: str | None = None, hashes: bool = False) -> dict:
         output = self.run("ffprobe", [

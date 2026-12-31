@@ -59,15 +59,16 @@ class ToolContractTest(unittest.TestCase):
     def test_discovery_has_flat_closed_schemas(self):
         tools = {tool.name: tool.input_schema for tool in anyio.run(mcp.list_tools)}
         self.assertEqual(set(tools), {
-            "list_roots", "probe", "convert_video", "convert_audio", "extract_audio",
+            "list_roots", "list_media_formats", "probe", "convert_video", "convert_audio", "extract_audio",
             "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
             "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
             "extract_subtitles", "burn_subtitles", "split_audio_channels",
             "create_waveform", "trim_silence",
         })
         self.assertFalse(tools["list_roots"]["properties"])
+        self.assertFalse(tools["list_media_formats"]["properties"])
         for name, schema in tools.items():
-            if name != "list_roots":
+            if name not in {"list_roots", "list_media_formats"}:
                 self.assertTrue({"input_root", "output_root", "include_hidden", "allow_hydration",
                                  "allow_appdata_write"} <= schema["properties"].keys())
             self.assertIs(schema["additionalProperties"], False)
@@ -81,6 +82,35 @@ class ToolContractTest(unittest.TestCase):
         self.assertEqual(
             tools["extract_audio"]["properties"]["start_seconds"]["maximum"], 1800,
         )
+
+    def test_discovery_checks_readers_and_does_not_advertise_failed_writers(self):
+        with patch.object(native.Native, "run", side_effect=[
+            b" D  mov,mp4,m4a,3gp  QuickTime\n D  wav  WAV\n D  concat  External\n",
+            b" D  mov,mp4,m4a,3gp  QuickTime\n D  concat  External\n",
+        ]):
+            self.assertEqual(native.Native().conversion_inputs(), ["mov"])
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            self.error(self.call("list_media_formats", {"input_root": "."}), "invalid_input")
+        with patch.object(native.shutil, "which", return_value=None):
+            self.error(self.call("list_media_formats", {}), "unsupported_capability")
+
+        encode = native.Native.encode
+
+        def missing_mp3(instance, source, stage, args, *rest):
+            if "libmp3lame" in args:
+                raise paths.ToolError("unsupported_capability", "private diagnostic")
+            return encode(instance, source, stage, args, *rest)
+
+        with patch.object(native.Native, "encode", missing_mp3), patch.object(
+            native.Native, "sample_video", side_effect=native.native_failure("private sample failure")
+        ):
+            result = self.call("list_media_formats", {}).structured_content
+        self.assertEqual(result["outputs"], ["flac"])
+        self.assertFalse(result["profiles"]["mp3_podcast"]["available"])
+        self.assertEqual(result["profiles"]["mp3_podcast"]["reason"], "unsupported_capability")
+        self.assertEqual(result["profiles"]["mp4_playback"]["reason"], "sample_unavailable")
+        self.assertNotIn("private", str(result))
+        self.assertEqual(list(self.outputs.iterdir()), [])
 
     def test_local_scope_applies_to_exact_files_batches_and_secondary_inputs(self):
         album = self.inputs / "album"
@@ -164,6 +194,48 @@ class ToolContractTest(unittest.TestCase):
             for index in range(paths.MAX_BATCH_FILES):
                 self.write_wave(self.inputs / f"{index}.wav")
             self.error(self.call("probe", {"input": "*.wav"}), "invalid_input")
+
+    def test_video_batch_preflight_and_isolation(self):
+        videos = self.inputs / "videos"
+        videos.mkdir()
+        for name in ("a.avi", "A.mov", "taken.mov", "café.avi", "cafe\u0301.mov"):
+            (videos / name).write_bytes(b"synthetic")
+        occupied = self.outputs / "taken.mp4"
+        occupied.write_bytes(b"keep")
+        with patch.object(native.Native, "run", side_effect=AssertionError("native dispatch")):
+            result = self.call("convert_video", {"input": "videos/*.*", "output": ".", "profile": "mp4_playback"})
+            rows = result.structured_content["results"]
+            self.assertEqual([r["error"]["code"] for r in rows], ["conflict"] * 5)
+            self.error(self.call("convert_video", {"input": "videos/*.avi", "output": "absent"}), "invalid_input")
+            self.error(self.call("convert_video", {"input": "videos/*.avi", "output": "taken.mp4"}), "invalid_input")
+            self.error(self.call("convert_video", {"input": "../*.avi", "output": "."}), "invalid_input")
+            self.error(self.call("extract_audio", {"input": "videos/*.avi", "output": "."}), "invalid_input")
+        self.assertEqual(occupied.read_bytes(), b"keep")
+        self.assertEqual(list(self.outputs.iterdir()), [occupied])
+
+    def test_batch_rechecks_availability_and_contains_output_denials(self):
+        self.write_wave(self.inputs / "changed.wav")
+        self.write_wave(self.inputs / "blocked.wav")
+        check = paths.fs.check
+        scans = []
+
+        def policy(path, **options):
+            if path.name == "changed.wav":
+                scans.append(options.get("discover"))
+                if len(scans) == 2:
+                    raise paths.fs.Denied("hydration_required")
+            if path.name == "blocked.flac":
+                raise paths.fs.Denied("link")
+            return check(path, **options)
+
+        with patch.object(paths.fs, "check", policy):
+            result = self.call("convert_audio", {"input": "*.wav", "output": ".", "allow_hydration": True})
+        self.assertEqual(scans, [True, True])
+        blocked, changed, written = result.structured_content["results"]
+        self.assertEqual(blocked["error"]["code"], "invalid_input")
+        self.assertEqual(changed["error"]["code"], "hydration_required")
+        self.assertTrue(written["ok"])
+        self.assertEqual(list(self.outputs.iterdir()), [self.outputs / "source.flac"])
 
     def test_single_glob_match_keeps_batch_shape(self):
         result = self.call("convert_audio", {"input": "*.wav", "output": "."})
