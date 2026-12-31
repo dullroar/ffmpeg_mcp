@@ -8,6 +8,29 @@ Send the exact tool name and a JSON object of arguments to MCP `tools/call`.
 Use `tools/list` to get the input schemas. The examples use synthetic local
 paths. See the [README](../README.md#start-over-stdio) for setup.
 
+## Conversion discovery
+
+Call `list_media_formats` with `{}` before you choose a conversion profile.
+The check runs on this host and has a 30-second deadline. It uses private
+temporary files. It does not open your media or write to your output folder.
+
+- `inputs` lists permitted container readers that FFmpeg and ffprobe both
+  report. Use `input_extensions` for examples. The `mov` reader includes MP4
+  and 3GP. Check each source with `probe` because its codecs can vary.
+- `profiles` maps each `convert_audio` and `convert_video` profile name to
+  its tool, extension, stream requirements, default and batch flags, and
+  `available` result. Only use a profile with `available: true`. The server
+  encoded a short synthetic sample and checked the staged container and
+  codecs with ffprobe. Video checks include audio. A silent source still
+  gives a silent video. The sample cannot test every input or device.
+- `outputs` lists verified output suffixes without the dot. For a failed
+  profile, check `reason`. `sample_unavailable` means the server could not
+  make or read the test input. The video test needs the FFmpeg color
+  source, raw video and AVI support. Other codes describe the conversion
+  failure. An unavailable reader listing fails the discovery call.
+- `limits` gives file count, directory scan, input byte, output byte and
+  aggregate duration limits for conversions.
+
 ## Common arguments and limits
 
 - Call `list_roots` with no arguments to see the available local directories.
@@ -43,11 +66,17 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
   end offsets range from 0 through 1,800 seconds. Positive lengths must be
   at least one microsecond. A range includes the start and excludes the end.
   Timed work needs usable duration information. The input and aggregate
-  duration limit for edits is 1,800 seconds. Audio batches and joins need known durations.
-- Only `probe` and `convert_audio` accept globs. Use `*` or `?` in the last
+  duration limit for edits is 1,800 seconds. Conversion batches and joins need known durations.
+- Only `probe`, `convert_video` and `convert_audio` accept globs. Use `*` or `?` in the last
   path component. The server scans up to 4,096 directory entries and accepts
-  up to 16 matches. For audio conversion, supply an existing directory as
+  up to 16 matches. For batch conversion, supply an existing directory as
   `output`. Each artifact keeps its input stem and uses the profile extension.
+  For example, `{"input":"clips/*.avi","output":"playback/"}` with
+  `convert_video` writes one MP4 per successful input. The same profile
+  and stream selectors apply to every input. The server checks all target
+  names before encoding. Names that differ only by case or Unicode
+  normalization conflict. Review
+  each result. A failed item does not roll back successful files.
 - The server accepts two concurrent calls, with one native process at a time
   per call. The native job has up to 600 seconds, each ffprobe invocation up
   to 30 seconds, and captured native output up to 1 MiB per process. Staged
@@ -144,7 +173,7 @@ tool above for each other supported operation.
 | `extract_audio` with `timestamp: "30"` and `duration: "60"` | Use `start_seconds: 30` and `duration_seconds: 60`. Choose `mp3_podcast` for MP3, or use the default FLAC profile. |
 | `generate_thumbnail` with `timestamp: "00:02:30"` | Use the required `timestamp_seconds: 150` and a `.jpg` output. |
 | `compress_video` with `output_format`, `quality_preset`, or `max_bitrate` | Use a `.mp4` output and `profile: "mp4_share"` or omit the profile. Read the resulting size. |
-| A glob on another tool or a new output directory | Use a literal input on single-file tools. For a batch, create the directory and use `convert_audio`. Use `probe` for batch inspection. |
+| A glob on another tool or a new output directory | Use a literal input on single-file tools. For a batch, create the directory and use `convert_video` or `convert_audio`. Use `probe` for batch inspection. |
 
 ### Verified thumbnails
 

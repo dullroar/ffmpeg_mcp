@@ -1,6 +1,7 @@
 """Verify the core workflows through MCP stdio with synthetic media."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,61 @@ class CoreWorkflowTest(unittest.TestCase):
             [stream] = scaled["artifact"]["streams"]
             self.assertEqual(self.dimensions(stream), (960, 720))
             await self.call(session, "compress_video", "tone16.wav", "invalid.mp4", error="invalid_input")
+
+        anyio.run(self.use_stdio, check)
+
+    def test_video_batch_both_profiles_and_partial_results(self):
+        async def check(session):
+            for profile, suffix, codec in (
+                ("mp4_playback", ".mp4", "h264"), ("mpeg2_ps", ".mpg", "mpeg2video"),
+            ):
+                directory = self.output / profile
+                directory.mkdir()
+                result = await session.call_tool("convert_video", {
+                    "input": "*.avi", "output": profile + "/", "profile": profile,
+                })
+                self.assertFalse(result.is_error, result.content)
+                silent, sound = result.structured_content["results"]
+                self.assertEqual([silent["input"], sound["input"]], ["large.avi", "old.avi"])
+                self.assertEqual(silent["selected_streams"], {"video": 0})
+                self.assertEqual(sound["selected_streams"], {"video": 0, "audio": 1})
+                for row in (silent, sound):
+                    self.assertTrue(row["ok"], row)
+                    self.assertEqual(row["output"], profile + "/" + Path(row["input"]).stem + suffix)
+                    target = self.output / row["output"]
+                    self.assertEqual(row["artifact"]["size_bytes"], target.stat().st_size)
+                    self.assertEqual(row["artifact"]["streams"][0]["codec"], codec)
+                    self.assertTrue(ffmpeg("-i", str(target), "-frames:v", "1", "-f", "rawvideo", "-"))
+
+            # The explicit selector is absent from the first file. The second must still run.
+            directory = self.output / "selected"
+            directory.mkdir()
+            request = {"input": "*.avi", "output": "selected", "audio_index": 1}
+            result = await session.call_tool("convert_video", request)
+            failed, succeeded = result.structured_content["results"]
+            self.assertEqual(failed["error"]["code"], "invalid_input")
+            self.assertTrue(succeeded["ok"])
+            target = directory / "old.mp4"
+            self.assertEqual(list(directory.iterdir()), [target])
+            saved = target.read_bytes()
+            replay = await session.call_tool("convert_video", request)
+            self.assertEqual(replay.structured_content["results"][1]["error"]["code"], "conflict")
+            self.assertEqual(target.read_bytes(), saved)
+
+            with tempfile.TemporaryDirectory(dir=self.source) as temporary:
+                inputs = Path(temporary)
+                name = "café-映像.avi"
+                shutil.copyfile(self.source / "old.avi", inputs / name)
+                (inputs / "bad.avi").write_bytes(b"invalid video")
+                result = await session.call_tool("convert_video", {
+                    "input": inputs.name + "/*.avi", "output": "selected",
+                })
+                bad, good = result.structured_content["results"]
+                self.assertEqual(bad["error"]["code"], "native_failure")
+                self.assertEqual(good["output"], "selected/café-映像.mp4")
+                self.assertTrue(good["ok"], good)
+                self.assertTrue((directory / "café-映像.mp4").is_file())
+                self.assertFalse((directory / "bad.mp4").exists())
 
         anyio.run(self.use_stdio, check)
 

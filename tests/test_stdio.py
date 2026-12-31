@@ -63,7 +63,7 @@ class StdioTest(unittest.TestCase):
                     assert info.server_info.version, "Missing implementation version"
                     tools = await session.list_tools()
                     self.assertEqual({tool.name for tool in tools.tools}, {
-                        "list_roots", "compress_video", "convert_audio", "convert_video",
+                        "list_roots", "list_media_formats", "compress_video", "convert_audio", "convert_video",
                         "extract_audio", "generate_thumbnail",
                         "probe", "trim_media", "resize_video", "remux_video",
                         "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
@@ -73,6 +73,28 @@ class StdioTest(unittest.TestCase):
                     roots = await session.call_tool("list_roots", {})
                     self.assertFalse(roots.is_error, roots)
                     self.assertIn(str(source.parent), roots.structured_content["input_roots"])
+                    catalog = await session.call_tool("list_media_formats", {})
+                    self.assertFalse(catalog.is_error, catalog.content)
+                    formats = catalog.structured_content
+                    self.assertIn(".mp4", formats["input_extensions"]["mov"])
+                    self.assertIn("wav", formats["inputs"])
+                    self.assertNotIn("concat", formats["inputs"])
+                    self.assertEqual(formats["outputs"], ["flac", "mp3", "mp4", "mpg"])
+                    self.assertEqual(formats["limits"]["max_batch_files"], 16)
+                    profiles = formats["profiles"]
+                    self.assertEqual({k: v["codecs"] for k, v in profiles.items()}, {
+                        "flac_lossless": ["flac"], "mp3_podcast": ["mp3"],
+                        "mp4_playback": ["h264", "aac"], "mpeg2_ps": ["mpeg2video", "mp2"],
+                    })
+                    for tool in tools.tools:
+                        if tool.name in {"convert_audio", "convert_video"}:
+                            schema = tool.input_schema["properties"]["profile"]
+                            for name in schema["enum"]:
+                                row = profiles[name]
+                                self.assertEqual(row["tool"], tool.name)
+                                self.assertTrue(row["available"] and row["batch"])
+                                self.assertEqual(row["default"], name == schema["default"])
+                    self.assertEqual(list(source.parent.iterdir()), [source])
                     # MCP-11. Compare the actual muxed evidence with native ffprobe.
                     for day in (1, 2):
                         path = source.parent / f"dated{day}.mp4"

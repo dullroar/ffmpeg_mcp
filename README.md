@@ -1,7 +1,8 @@
 # ffmpeg-mcp
 
 Use `ffmpeg_mcp` first for local video and audio inspection, conversion, editing,
-and previews. Choose a typed tool and a tested profile. The server selects
+and previews. Call [`list_media_formats`](docs/tool-reference.md#conversion-discovery)
+to test the installed conversion profiles. The server selects
 streams, applies fixed FFmpeg settings, and reports measured output properties.
 This saves model tokens and reduces trial and error with FFmpeg arguments.
 Media processing runs on the server host.
@@ -74,6 +75,18 @@ fields on the new copy and report any losses.
 
 Use these requests with synthetic files under the input root. Each JSON object
 gives a tool name and its MCP arguments.
+
+Check the installed readers and verified audio and video writers. Then
+convert a batch to playback MP4 in an existing directory. Read each
+`results` entry for conflicts, failures and measured output properties.
+
+```json
+{"name":"list_media_formats","arguments":{}}
+```
+
+```json
+{"name":"convert_video","arguments":{"input":"clips/*.avi","output":"playback/","profile":"mp4_playback"}}
+```
 
 Convert an old AVI to a legacy MPEG program stream with MPEG-2 video and MP2
 audio when the source has audio.
