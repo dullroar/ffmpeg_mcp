@@ -1,6 +1,9 @@
 # Agent contract
 
-A thin MCP adapter over the installed FFmpeg and ffprobe binaries.
+This server uses FFmpeg for edits. For `ffmpeg.probe`, it uses ffprobe up
+to 32 MiB and a separate PyAV process above that size. Check
+`media.detection_partial` and the I/O report before comparing files.
+The 1 GiB input limit still applies to edits.
 
 ## Media work
 

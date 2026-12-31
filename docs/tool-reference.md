@@ -75,7 +75,8 @@ be `null`.
 
 Each successful probe returns `media.date_evidence`. Its `observations` list records
 `creation_time`, `date` and `com.apple.quicktime.creationdate` from the
-format and streams. Raw values and offsets are those returned by ffprobe.
+format and streams. Raw values and offsets come from the selected backend,
+ffprobe or PyAV. A bounded probe can omit metadata.
 The muxer or reader can normalize an original offset. Only explicit zoned
 instants contribute to `disagreement`. Check `unresolved` and `omitted`
 before comparing. `omitted` counts non-string values, nonprintable text and
