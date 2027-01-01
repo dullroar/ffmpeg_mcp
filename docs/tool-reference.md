@@ -129,6 +129,28 @@ A failed single request sets MCP `isError` and supplies `error.code` and
 | `unsupported_capability` | A required backend feature is absent, or the input is incompatible with the requested profile. |
 | `native_failure` | A native operation fails, reaches a resource limit, or produces an unusable result. |
 
+## High quality HEVC viewing copies
+
+Call `list_media_formats` first. Use `convert_video` with
+`{"input":"clip.mov","output":"copies/clip.mp4","profile":"mp4_hevc"}`.
+Probe both files. The profile uses libx265, CRF 20, medium speed, the
+`hvc1` tag and fast start. It keeps the frame size and passes through
+frame timing. It copies AAC or encodes other audio to AAC at 192 kb/s.
+Check the actual duration, color, frame count and audio parameters.
+The profile checks declared frame counts when available.
+
+Use simple 8-bit yuv420p SDR sources with known duration, even dimensions,
+one video and at most one audio track. Keep HEVC, AV1, VP9, chapters,
+extra streams, interlaced video, rotation and HDR out of this workflow.
+The checks use probe data. They cannot detect all in-band metadata.
+
+`comparison.ssim` is the mean structural similarity over overlapping
+decoded video. A score near 1 indicates similar frames. It is not a
+percentage of quality or a check of sound or metadata. Review motion,
+detail, sync and player support. Check `audio_copied` and `bytes_saved`.
+Savings can be negative. Keep original metadata separately and include
+its storage in the comparison. Never use a score as permission to delete.
+
 ## Core tools
 
 All arguments and defaults below are in addition to the common path and

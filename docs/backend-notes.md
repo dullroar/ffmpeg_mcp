@@ -94,6 +94,7 @@ as an input option. Media tools read the matrix with ffprobe.
 | Profile | Fixed output | Rules |
 | --- | --- | --- |
 | `mp4_playback` | MP4, libx264 H.264, yuv420p, AAC-LC at 128 kb/s and 48 kHz stereo if audio exists | Medium preset, CRF 20, faststart. Apply input display rotation during decoding. Use even dimensions. |
+| `mp4_hevc` | MP4, libx265 HEVC, hvc1, yuv420p, optional AAC | Medium preset, CRF 20. Check the staged copy with ffprobe and the FFmpeg SSIM filter. See [input limits](tool-reference.md#high-quality-hevc-viewing-copies). |
 | `mpeg2_ps` | `.mpg`, `vob` muxer for MPEG-2 program stream, MPEG-2 video yuv420p, MP2 at 192 kb/s and 48 kHz stereo if audio exists | 25 fps, 2 Mb/s video target, even dimensions within 720×576. Fit to this bound and preserve aspect. Use generic program stream settings. |
 | `flac_lossless` | FLAC with original mono or stereo layout and sample rate | For lossless conversion accept integer PCM or FLAC up to 24 bits. Use s16 up to 16 bits or s32 with 24 significant bits above that. Decoded sample equality is the acceptance check. Audio extracted from lossy sources can use FLAC with fixed s16 output at 48 kHz stereo. |
 | `mp3_podcast` | MP3, libmp3lame, 128 kb/s, 48 kHz stereo | Use a fixed bitrate. Account for encoder delay in measured duration. |
