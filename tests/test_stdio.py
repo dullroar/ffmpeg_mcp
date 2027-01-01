@@ -85,6 +85,7 @@ class StdioTest(unittest.TestCase):
                     self.assertEqual({k: v["codecs"] for k, v in profiles.items()}, {
                         "flac_lossless": ["flac"], "mp3_podcast": ["mp3"],
                         "mp4_playback": ["h264", "aac"], "mpeg2_ps": ["mpeg2video", "mp2"],
+                        "mp4_hevc": ["hevc", "aac"],
                     })
                     for tool in tools.tools:
                         if tool.name in {"convert_audio", "convert_video"}:

@@ -52,7 +52,7 @@ class VideoAudioRequest(WriteRequest):
 
 
 class ConvertVideoRequest(VideoAudioRequest):
-    profile: Literal["mp4_playback", "mpeg2_ps"] = "mp4_playback"
+    profile: Literal["mp4_playback", "mpeg2_ps", "mp4_hevc"] = "mp4_playback"
 
 
 class ConvertAudioRequest(WriteRequest):
@@ -109,7 +109,7 @@ class RemuxRequest(VideoAudioRequest):
 
 TOOLS = {
     "probe": (ProbeRequest, "Inspect local video/audio or a glob, including large WMV/ASF, MOV, MP4, 3GP, AVI and WebM. Check detection_partial. Use stream indices for edits up to 1 GiB. Pass a generated JPEG to VIPS get_info."),
-    "convert_video": (ConvertVideoRequest, "Convert one video or a bounded glob to MP4 or MPEG. Use an existing output directory for a glob. Check list_media_formats."),
+    "convert_video": (ConvertVideoRequest, "Convert one video or a bounded glob to MP4 or MPEG. mp4_hevc measures similarity for simple SDR viewing copies. Keep originals. Check list_media_formats."),
     "convert_audio": (ConvertAudioRequest, "Convert one audio file or a bounded glob to FLAC or MP3. Use an existing output directory for a glob. Check list_media_formats."),
     "extract_audio": (ExtractAudioRequest, "Extract a selected audio stream or time range."),
     "generate_thumbnail": (ThumbnailRequest, "Save a verified JPEG frame. Report requested and actual seconds and oriented dimensions."),
@@ -120,7 +120,7 @@ TOOLS = {
 }
 
 EXTENSIONS = {
-    "mp4_playback": ".mp4", "mpeg2_ps": ".mpg", "mp4_share": ".mp4",
+    "mp4_playback": ".mp4", "mpeg2_ps": ".mpg", "mp4_share": ".mp4", "mp4_hevc": ".mp4",
     "flac_lossless": ".flac", "mp3_podcast": ".mp3", "thumbnail": ".jpg",
     "mp4_copy": ".mp4", "wav_pcm": ".wav",
 }
@@ -184,6 +184,11 @@ def describe_stream(stream: dict) -> dict:
             sample_aspect_ratio=sar, rotation_degrees=rotation,
             frame_rate=ratio(stream.get("avg_frame_rate", "")) or ratio(stream.get("r_frame_rate", "")),
             pixel_format=stream.get("pix_fmt"),
+            color_transfer=stream.get("color_transfer"), color_primaries=stream.get("color_primaries"),
+            color_space=stream.get("color_space"), color_range=stream.get("color_range"),
+            field_order=stream.get("field_order"), frame_count=number(stream.get("nb_frames")),
+            codec_tag=stream.get("codec_tag_string"),
+            has_side_data=bool(stream.get("side_data_list")),
             profile=stream.get("profile"),
         )
     if kind == "audio":
@@ -283,6 +288,13 @@ def fit(stream: dict, width: int, height: int, *, upscale: bool = False) -> tupl
 
 
 def video_args(profile: str, scale: str | None) -> tuple[list[str], str, str]:
+    if profile == "mp4_hevc":
+        return [
+            "-c:v", "libx265", "-preset", "medium", "-crf", "20",
+            "-x265-params", "pools=none:frame-threads=1:log-level=error",
+            "-tag:v", "hvc1", "-fps_mode", "passthrough", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", "-f", "mp4",
+        ], "hevc", "mp4"
     if profile == "mpeg2_ps":
         return [
             "-vf", scale, "-r", "25", "-c:v", "mpeg2video", "-b:v", "2M",
@@ -344,6 +356,21 @@ class Encoding:
             self.video = select(media, "video", request.video_index, optional=isinstance(request, TrimRequest))
         if isinstance(request, (VideoAudioRequest, ConvertAudioRequest)):
             self.audio = select(media, "audio", request.audio_index, optional=self.video is not None)
+        if isinstance(request, ConvertVideoRequest) and request.profile == "mp4_hevc":
+            video = self.video
+            self.source_duration = media["duration_seconds"]
+            if (len(media["streams"]) != 1 + int(self.audio is not None) or media["chapter_ids"]
+                    or not self.source_duration or self.source_duration <= 0
+                    or video["codec"] in {None, "hevc", "av1", "vp9"}
+                    or video["has_side_data"] or video["pixel_format"] != "yuv420p"
+                    or video["color_transfer"] not in {None, "bt709", "smpte170m", "bt470bg", "iec61966-2-1"}
+                    or video["color_primaries"] not in {None, "bt709", "smpte170m", "bt470bg"}
+                    or video["field_order"] not in {None, "progressive"}
+                    or any(value % 2 or value < 16 for value in (video["width"], video["height"]))):
+                raise ToolError("unsupported_capability", "Keep this source. HEVC requires simple 8-bit SDR video, "
+                                "even dimensions, optional audio, known duration and no extra tracks or chapters.")
+            self.dimensions = (video["width"], video["height"])
+            self.duration = None
         if isinstance(request, RemuxRequest):
             if self.video["codec"] != "h264" or (self.audio and self.audio["codec"] != "aac"):
                 raise ToolError("unsupported_capability", "MP4 copy requires H.264 video and optional AAC audio.")
@@ -421,6 +448,10 @@ class Encoding:
         args.extend(video)
         codecs.append(codec)
         if self.audio:
+            if profile == "mp4_hevc":
+                args.extend(["-c:a", "copy"] if self.audio["codec"] == "aac"
+                            else ["-c:a", "aac", "-b:a", "192k"])
+                return args, [codec, "aac"], container
             audio_codec, bitrate = ("mp2", "192k") if container == "mpeg" else ("aac", "128k")
             args.extend(["-c:a", audio_codec, "-b:a", bitrate, "-ar", "48000", "-ac", "2"])
             codecs.append(audio_codec)
@@ -435,6 +466,16 @@ class Encoding:
             raise native_failure("The staged artifact does not match the requested profile.")
         if self.dimensions and (streams[0]["width"], streams[0]["height"]) != self.dimensions:
             raise native_failure("The staged video has unexpected dimensions.")
+        if isinstance(self.request, ConvertVideoRequest) and self.request.profile == "mp4_hevc":
+            video = streams[0]
+            if (video["codec_tag"] != "hvc1" or video["pixel_format"] != "yuv420p"
+                    or video_geometry(video) != video_geometry(self.video)
+                    or any(self.video[key] is not None and self.video[key] != video[key] for key in
+                           ("frame_count", "color_range", "color_transfer", "color_space", "color_primaries"))
+                    or not artifact["duration_seconds"]
+                    or abs(artifact["duration_seconds"] - self.source_duration) > 0.15
+                    or (self.audio and any(streams[1][key] != self.audio[key] for key in ("channels", "sample_rate")))):
+                raise native_failure("HEVC verification failed. Check color, timing, geometry and audio.")
         if isinstance(self.request, RemuxRequest):
             if video_geometry(streams[0]) != video_geometry(self.video):
                 raise native_failure("Stream copy changed the video geometry.")
@@ -506,6 +547,13 @@ def publish(native: Native, source: LocalFile, output: Path, parent: LocalFile,
             else:
                 artifact = describe(native.probe(stage))
             encoding.verify(artifact, codecs, container)
+            if isinstance(request, ConvertVideoRequest) and request.profile == "mp4_hevc":
+                timing["comparison"] = {
+                    "ssim": native.similarity(source, stage),
+                    "bytes_saved": source.path.stat().st_size - size,
+                    "audio_copied": bool(encoding.audio and encoding.audio["codec"] == "aac"),
+                    "metadata_preserved": False,
+                }
         with thumbnail_stage(request, "publish"):
             try:
                 fs.publish(stage.path, parent.path / output.name)
@@ -556,7 +604,9 @@ def list_media_formats() -> dict:
                     request = model(input=source.path.name, output=target.name, profile=name)
                     row = profiles[name] = dict(tool=tool, format=suffix[1:], extension=suffix, batch=True,
                                                 default=name == field.default, available=False)
-                    if tool == "convert_video":
+                    if name == "mp4_hevc":
+                        row["requires"] = "Simple 8-bit SDR yuv420p, optional audio, libx265 and SSIM"
+                    elif tool == "convert_video":
                         row["requires"] = "Video with optional audio"
                     elif name == "flac_lossless":
                         row["requires"] = "Integer PCM or FLAC audio up to 24 bits"

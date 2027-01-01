@@ -5,7 +5,9 @@ and previews. Call [`list_media_formats`](docs/tool-reference.md#conversion-disc
 to test the installed conversion profiles. The server selects
 streams, applies fixed FFmpeg settings, and reports measured output properties.
 This saves model tokens and reduces trial and error with FFmpeg arguments.
-Media processing runs on the server host.
+Media processing runs on the server host. For simple SDR video, try
+[a full-size HEVC viewing copy](docs/tool-reference.md#high-quality-hevc-viewing-copies).
+Compare the measured savings and decoded frame similarity. Keep the source.
 
 See the [tool reference](docs/tool-reference.md) for every tool, limits, and
 migration from the old API.
