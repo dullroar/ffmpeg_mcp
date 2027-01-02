@@ -1,6 +1,6 @@
 ---
 id: 01-discovery
-status: pending
+status: done
 depends_on: []
 touches:
   - plans/AGENTS.md
@@ -14,9 +14,9 @@ lane: none
 requirements: [R1]
 gate: python3 scripts/build_indexes.py && python3 scripts/check_context.py && PYTHONPATH=tests python3 -m unittest -v test_suite_discovery test_stdio test_tool_contract.ToolContractTest.test_discovery_has_flat_closed_schemas
 test_level: full
-claimed_by: ""
-claimed_at: ""
-evidence: "2027-01-01, 0960d67. Gate exit 0. Six tests ran with no skips. See Record."
+claimed_by: codex cli-default
+claimed_at: "2027-01-02T02:06:53Z"
+evidence: gate passed 2027-01-02 at tree a657581ea35f (driver-verified)
 ---
 
 # Serve FFmpeg discovery without changing old calls
