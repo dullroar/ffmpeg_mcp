@@ -94,6 +94,7 @@ as an input option. Media tools read the matrix with ffprobe.
 | Profile | Fixed output | Rules |
 | --- | --- | --- |
 | `mp4_playback` | MP4, libx264 H.264, yuv420p, AAC-LC at 128 kb/s and 48 kHz stereo if audio exists | Medium preset, CRF 20, faststart. Apply input display rotation during decoding. Use even dimensions. |
+| `mp4_hevc` | MP4, libx265 HEVC, hvc1, yuv420p, optional AAC | Medium preset, CRF 20. Check the staged copy with ffprobe and the FFmpeg SSIM filter. See [input limits](tool-reference.md#high-quality-hevc-viewing-copies). |
 | `mpeg2_ps` | `.mpg`, `vob` muxer for MPEG-2 program stream, MPEG-2 video yuv420p, MP2 at 192 kb/s and 48 kHz stereo if audio exists | 25 fps, 2 Mb/s video target, even dimensions within 720×576. Fit to this bound and preserve aspect. Use generic program stream settings. |
 | `flac_lossless` | FLAC with original mono or stereo layout and sample rate | For lossless conversion accept integer PCM or FLAC up to 24 bits. Use s16 up to 16 bits or s32 with 24 significant bits above that. Decoded sample equality is the acceptance check. Audio extracted from lossy sources can use FLAC with fixed s16 output at 48 kHz stereo. |
 | `mp3_podcast` | MP3, libmp3lame, 128 kb/s, 48 kHz stereo | Use a fixed bitrate. Account for encoder delay in measured duration. |
@@ -112,7 +113,8 @@ to keep the corpus small.
 | Tool | Parameters and defaults | Backend and result check |
 | --- | --- | --- |
 | `probe` | Input file or bounded local glob | Use ffprobe JSON or the bounded PyAV report. Check `media.detection_partial`. The fixture has video 0, mono audio 1, default stereo audio 2, SRT 3 and one chapter. |
-| `convert_video` | `profile=mp4_playback\|mpeg2_ps`, default playback, optional video and audio indices, optional batch | Select and encode explicitly. AVI → MPEG PS produced MPEG-2/yuv420p and stereo MP2. See duration checks below. |
+| `list_media_formats` | No arguments | Check the readers in FFmpeg and ffprobe. Test the conversion profiles with temporary samples. Check each profile's `available` flag, even when another profile uses the same extension. |
+| `convert_video` | `profile=mp4_playback\|mpeg2_ps\|mp4_hevc`, default playback, optional video and audio indices, optional batch | Select and encode explicitly. AVI → MPEG PS produced MPEG-2/yuv420p and stereo MP2. See duration checks below. |
 | `convert_audio` | `profile=flac_lossless\|mp3_podcast`, default FLAC, optional audio index, optional batch | 16- and 24-bit FLAC matched decoded PCM exactly. MP3 was 48 kHz stereo, 3.024 s for the 3 s source. |
 | `extract_audio` | Optional audio index and FLAC or MP3 profile, default FLAC. `start_seconds=0`, optional `duration_seconds` to limit the remainder | Explicit audio map and input `-ss` with output `-t`. Stereo index 2, 1.4 s offset and 0.8 s length gave 0.799833 s of FLAC. |
 | `compress_video` | `profile=mp4_share`, optional video and audio indices | Fit and CRF encode. The small target test made 160×90 and 53,982 bytes from a 314,856-byte AVI. Compare bytes on this fixture and report actual bytes for all outputs. |
