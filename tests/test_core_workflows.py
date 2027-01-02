@@ -155,10 +155,30 @@ class CoreWorkflowTest(unittest.TestCase):
 
         anyio.run(self.use_stdio, check)
 
+    def test_hevc_review_copy(self):
+        async def check(session):
+            options = {"profile": "mp4_hevc"}
+            result = await self.call(session, "convert_video", "copy.mp4", "compact.mp4", **options)
+            video, audio = result["artifact"]["streams"]
+            self.assertEqual((video["codec"], video["codec_tag"], self.dimensions(video)), ("hevc", "hvc1", (320, 180)))
+            self.assertTrue(result["comparison"]["audio_copied"])
+            self.assertFalse(result["comparison"]["metadata_preserved"])
+            self.assertEqual(audio["codec"], "aac")
+            original, compact = self.source / "copy.mp4", self.output / "compact.mp4"
+            self.assertEqual(result["comparison"]["bytes_saved"], original.stat().st_size - compact.stat().st_size)
+            self.assertGreater(result["comparison"]["ssim"], 0.9)
+            def audio_bytes(path):
+                return ffmpeg("-i", str(path), "-map", "0:a:0", "-c:a", "copy", "-f", "adts", "-")
+            self.assertEqual(audio_bytes(original), audio_bytes(compact))
+            for invalid in ("multi.mkv", "portrait.mp4"):
+                await self.call(session, "convert_video", invalid, "rejected.mp4", error="unsupported_capability", **options)
+        anyio.run(self.use_stdio, check)
+
     def test_video_batch_both_profiles_and_partial_results(self):
         async def check(session):
             for profile, suffix, codec in (
                 ("mp4_playback", ".mp4", "h264"), ("mpeg2_ps", ".mpg", "mpeg2video"),
+                ("mp4_hevc", ".mp4", "hevc"),
             ):
                 directory = self.output / profile
                 directory.mkdir()

@@ -74,7 +74,7 @@ class ToolContractTest(unittest.TestCase):
             self.assertIs(schema["additionalProperties"], False)
         self.assertEqual(
             tools["convert_video"]["properties"]["profile"]["enum"],
-            ["mp4_playback", "mpeg2_ps"],
+            ["mp4_playback", "mpeg2_ps", "mp4_hevc"],
         )
         self.assertEqual(
             tools["generate_thumbnail"]["required"], ["input", "output", "timestamp_seconds"],
@@ -111,6 +111,26 @@ class ToolContractTest(unittest.TestCase):
         self.assertEqual(result["profiles"]["mp4_playback"]["reason"], "sample_unavailable")
         self.assertNotIn("private", str(result))
         self.assertEqual(list(self.outputs.iterdir()), [])
+
+    def test_hevc_rejects_risky_inputs_and_unverified_output(self):
+        request = workflows.ConvertVideoRequest(input="sample.mov", output="new.mp4", profile="mp4_hevc")
+        video = dict(codec_type="video", codec_name="h264", index=0, width=640, height=360,
+                     pix_fmt="yuv420p", nb_frames="25", color_transfer="bt709")
+        def media(**updates):
+            return workflows.describe({"format": {"duration": "1", "format_name": "mp4"},
+                                       "streams": [{**video, **updates}]})
+        for bad in (dict(codec_name="hevc"), dict(codec_name="av1"), dict(codec_name="vp9"),
+                    dict(color_transfer="smpte2084"), dict(field_order="tt"),
+                    dict(width=321), dict(pix_fmt="yuv420p10le")):
+            with self.subTest(bad=bad), self.assertRaises(paths.ToolError):
+                workflows.Encoding(request, media(**bad), ".mp4")
+        encoding = workflows.Encoding(request, media(), ".mp4")
+        for change in (dict(nb_frames="24"), dict(color_transfer="unknown"), dict(width=320)):
+            with self.subTest(change=change), self.assertRaises(paths.ToolError):
+                encoding.verify(media(codec_name="hevc", codec_tag_string="hvc1", **change), ["hevc"], "mp4")
+        with patch.object(native.Native, "run", return_value=b"private report"):
+            with self.assertRaises(paths.ToolError):
+                native.Native().similarity(paths.LocalFile(self.source), paths.LocalFile(self.source))
 
     def test_local_scope_applies_to_exact_files_batches_and_secondary_inputs(self):
         album = self.inputs / "album"

@@ -5,14 +5,17 @@ and previews. Call [`list_media_formats`](docs/tool-reference.md#conversion-disc
 to test the installed conversion profiles. The server selects
 streams, applies fixed FFmpeg settings, and reports measured output properties.
 This saves model tokens and reduces trial and error with FFmpeg arguments.
-Media processing runs on the server host.
+Media processing runs on the server host. For simple SDR video, try
+[a full-size HEVC viewing copy](docs/tool-reference.md#high-quality-hevc-viewing-copies).
+Compare the measured savings and decoded frame similarity. Keep the source.
 
 See the [tool reference](docs/tool-reference.md) for every tool, limits, and
 migration from the old API.
 
 ## Start over stdio
 
-Use Python 3.11 or later for MCP 2.4.1. Install `ffmpeg` and `ffprobe` on
+Use Python 3.11 or later. See [requirements.txt](requirements.txt) for the
+supported MCP SDK range. Install `ffmpeg` and `ffprobe` on
 `PATH`. Run these commands from the repository root on Linux. Put the inputs
 in `media/` and create any output subdirectories before making a call.
 
@@ -66,10 +69,17 @@ within the photo server's input roots for it to read extracted photos.
 | [gpx_mcp](https://github.com/dullroar/gpx_mcp) | Validate GPX tracks and summarize distances and times. |
 | [mbox_mcp](https://github.com/dullroar/mbox_mcp) | Inspect a limited set of messages from a Takeout mailbox and export selected mail locally. |
 
-For a Google Photos video, ask `metadata` to inspect the file and read the
-fields you want to keep. Call `probe` before and after `convert_video`.
-Compare duration, dimensions and audio streams. Check the same metadata
-fields on the new copy and report any losses.
+For a Google Photos video, check that both servers have input access to the
+source and destination directories. These steps use the server aliases
+`file_metadata` and `ffmpeg`.
+
+1. Call `file_metadata.inspect_file` and `file_metadata.read_metadata` with
+   the source `path`. Select the `fields` you want to keep.
+2. Call `ffmpeg.probe` with the source `input`. Check `ffmpeg.list_media_formats`
+   and use `ffmpeg.convert_video` with a separate `output`.
+3. Pass the new file as `input` to `ffmpeg.probe`. Compare duration, dimensions
+   and audio streams. Repeat step 1 on the copy. Report missing fields and
+   any values you could not verify.
 
 ## Example requests
 
@@ -112,7 +122,7 @@ Review a synthetic clip as a grid of six sampled frames.
 Copy this paragraph into the consuming project's `AGENTS.md`.
 
 ```markdown
-When the task is local video or audio inspection, conversion, editing, or previews, prefer `ffmpeg_mcp` first. Its typed workflows produce repeatable media with debuggable results and avoid spending model tokens rebuilding FFmpeg commands. If a workflow is missing, raise a concrete example and expected output so we can add it.
+Prefer `ffmpeg_mcp` for local video and audio. Check the running server's tools and use `list_media_formats` before conversion. Probe the source and the separate output. Use globs only with `probe`, `convert_video` and `convert_audio`. Report missing workflows with an example and the expected output.
 ```
 
 When you report a missing use case, include a synthetic input or its properties,
@@ -156,4 +166,4 @@ writers. These checks do not isolate the process from other local programs.
   If the probe fails, Windows paths remain unavailable.
 
 The versioned policy ships as `mcp_fs_policy.py` and `mcp_windows.py` with a shared
-conformance suite. Keep these files identical across the six repositories.
+conformance suite. Keep these files identical across repositories that share the policy.

@@ -110,6 +110,20 @@ class Native:
             raise native_failure("FFmpeg could not inspect the media.")
         return report
 
+    def similarity(self, source: LocalFile, stage: LocalFile) -> float:
+        """Decode both videos. Keep diagnostics private and return the aggregate SSIM only."""
+        report = self.run("ffmpeg", [
+            *ENCODE_OPTIONS, "-hide_banner", "-nostats", "-v", "info",
+            *INPUT_OPTIONS, "-threads", "1", "-i", str(source.path),
+            *INPUT_OPTIONS, "-threads", "1", "-i", str(stage.path),
+            "-filter_complex", "[0:v:0][1:v:0]ssim=shortest=1[checked]",
+            "-map", "[checked]", "-an", "-threads", "1", "-f", "null", "-",
+        ], (*source.fds, *stage.fds))
+        scores = re.findall(rb"(?m)^\[Parsed_ssim_[^\r\n]+\] SSIM [^\r\n]* All:(-?\d+\.\d+)", report)
+        if len(scores) != 1 or not -1 <= float(scores[0]) <= 1:
+            raise native_failure("No unambiguous video similarity measurement.")
+        return float(scores[0])
+
     def verify_jpeg(self, source: LocalFile) -> dict:
         """Decode a single still without image2 filename expansion or container detection."""
         with source.path.open("rb") as stream:
