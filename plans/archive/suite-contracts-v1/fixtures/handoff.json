@@ -1,0 +1,50 @@
+{
+  "producer": {
+    "id": "make",
+    "server": "ffmpeg",
+    "tool": "generate_thumbnail",
+    "request": {
+      "contract_version": 1,
+      "options": {
+        "timestamp_seconds": 2,
+        "video_index": 0
+      },
+      "inputs": {
+        "source": {
+          "path": "clip.mp4"
+        }
+      },
+      "outputs": {
+        "destination": {
+          "path": "frame.jpg"
+        }
+      }
+    }
+  },
+  "arguments": {
+    "timestamp_seconds": 2,
+    "video_index": 0,
+    "input": "clip.mp4",
+    "output": "frame.jpg"
+  },
+  "verified_file": "frame.jpg",
+  "consumer": {
+    "id": "check",
+    "server": "vips",
+    "tool": "get_info",
+    "request": {
+      "contract_version": 1,
+      "options": {},
+      "inputs": {
+        "source": {
+          "$file": "make",
+          "path": "frame.jpg"
+        }
+      }
+    }
+  },
+  "consumer_arguments": {
+    "input_path": "frame.jpg"
+  },
+  "consumer_schema_digest": "f3d1384d8c6febdab3289bdba5132edb541d23d763d9d498f5322e334739bcc3"
+}

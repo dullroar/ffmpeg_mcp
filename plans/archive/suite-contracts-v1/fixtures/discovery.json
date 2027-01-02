@@ -1,0 +1,142 @@
+{
+  "protocol": "2025-11-25",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "contract_version": {
+        "type": "integer",
+        "const": 1
+      },
+      "tool": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+        "default": null
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 20
+      },
+      "cursor": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "default": null
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "contract_version"
+    ]
+  },
+  "output_schema": null,
+  "request": {
+    "contract_version": 1,
+    "tool": "capabilities",
+    "limit": 20
+  },
+  "response": {
+    "contract_version": 1,
+    "server": "ffmpeg",
+    "status": "ok",
+    "operations": [
+      {
+        "tool": "capabilities",
+        "action": "discover",
+        "subject": "media.capabilities",
+        "meaning": "support",
+        "inputs": [],
+        "outputs": [],
+        "units": {},
+        "approval": "none",
+        "effect": "read",
+        "private": false,
+        "proofs": [
+          "native_status"
+        ],
+        "probe": null,
+        "limits": {
+          "request_bytes": 524288,
+          "timeout_seconds": 600
+        },
+        "native_only": "Use discovery outside workflow steps.",
+        "details": {},
+        "availability": "unknown",
+        "reason": "not_probed",
+        "schema_digest": "9b8240c3f5384509afa0e1d7109996ebaea3ac2b9d3641099947513372323b66",
+        "options": [
+          {
+            "field": "contract_version",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "field": "tool",
+            "type": "string",
+            "required": false
+          },
+          {
+            "field": "limit",
+            "type": "integer",
+            "required": false
+          },
+          {
+            "field": "cursor",
+            "type": "string",
+            "required": false
+          }
+        ],
+        "continuation": {
+          "field": "cursor",
+          "type": "string",
+          "next": "next_cursor",
+          "terminal": null,
+          "query": "same_selection"
+        }
+      }
+    ],
+    "next_cursor": null,
+    "warnings": []
+  },
+  "pagination": {
+    "request": {
+      "contract_version": 1,
+      "limit": 1
+    },
+    "order": [
+      "burn_subtitles",
+      "capabilities",
+      "compress_video",
+      "convert_audio",
+      "convert_video",
+      "create_contact_sheet",
+      "create_waveform",
+      "extract_audio",
+      "extract_subtitles",
+      "generate_thumbnail",
+      "join_clips",
+      "list_media_formats",
+      "list_roots",
+      "normalize_audio",
+      "probe",
+      "remux_video",
+      "resize_video",
+      "rotate_video",
+      "split_audio_channels",
+      "trim_media",
+      "trim_silence"
+    ],
+    "terminal": null,
+    "expired": {
+      "contract_version": 1,
+      "server": "ffmpeg",
+      "status": "error",
+      "operations": [],
+      "next_cursor": null,
+      "warnings": [
+        "stale_cursor"
+      ]
+    }
+  }
+}
