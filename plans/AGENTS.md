@@ -22,5 +22,7 @@ See the [legacy template](./archive/legacy-template/spec.md) for the previous pl
 
 * [for-each-plan/plan.md](./for-each-plan/plan.md)
   Read me when: you want to see the format of a plan. (Template only. Copy this folder to start a plan.)
+* [suite-contracts-v1/plan.md](./suite-contracts-v1/plan.md)
+  Read me when: you need ffmpeg discovery and verified handoffs for video frames and profiles.
 
 <!-- END GENERATED INDEX -->

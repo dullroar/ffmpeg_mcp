@@ -63,12 +63,23 @@ class ToolContractTest(unittest.TestCase):
             "generate_thumbnail", "compress_video", "trim_media", "resize_video", "remux_video",
             "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
             "extract_subtitles", "burn_subtitles", "split_audio_channels",
-            "create_waveform", "trim_silence",
+            "create_waveform", "trim_silence", "capabilities",
         })
         self.assertFalse(tools["list_roots"]["properties"])
         self.assertFalse(tools["list_media_formats"]["properties"])
+        self.assertEqual(tools["capabilities"], {
+            "type": "object",
+            "properties": {
+                "contract_version": {"type": "integer", "const": 1},
+                "tool": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "default": None},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                "cursor": {"type": "string", "minLength": 1, "maxLength": 4096, "default": None},
+            },
+            "additionalProperties": False,
+            "required": ["contract_version"],
+        })
         for name, schema in tools.items():
-            if name not in {"list_roots", "list_media_formats"}:
+            if name not in {"list_roots", "list_media_formats", "capabilities"}:
                 self.assertTrue({"input_root", "output_root", "include_hidden", "allow_hydration",
                                  "allow_appdata_write"} <= schema["properties"].keys())
             self.assertIs(schema["additionalProperties"], False)
