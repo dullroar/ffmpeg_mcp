@@ -1,6 +1,6 @@
 ---
 id: 02-handoff
-status: pending
+status: done
 depends_on: [01-discovery]
 touches:
   - tests/test_suite_handoff.py
@@ -8,9 +8,9 @@ lane: none
 requirements: [R2, R3]
 gate: PYTHONPATH=tests python3 -m unittest -v test_suite_handoff test_tool_contract.ToolContractTest.test_discovery_checks_readers_and_does_not_advertise_failed_writers test_core_workflows.CoreWorkflowTest.test_verified_thumbnail test_expanded_workflows.ExpandedWorkflowTest.test_contact_sheet_sampling_and_rotation
 test_level: full
-claimed_by: ""
-claimed_at: ""
-evidence: ""
+claimed_by: codex cli-default
+claimed_at: "2027-01-02T02:17:06Z"
+evidence: gate passed 2027-01-02 at tree eb46b5ed23ae (driver-verified)
 ---
 
 # Check video frames and profiles
