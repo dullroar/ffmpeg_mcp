@@ -68,7 +68,7 @@ class StdioTest(unittest.TestCase):
                         "probe", "trim_media", "resize_video", "remux_video",
                         "join_clips", "normalize_audio", "create_contact_sheet", "rotate_video",
                         "extract_subtitles", "burn_subtitles", "split_audio_channels",
-                        "create_waveform", "trim_silence",
+                        "create_waveform", "trim_silence", "capabilities",
                     })
                     roots = await session.call_tool("list_roots", {})
                     self.assertFalse(roots.is_error, roots)

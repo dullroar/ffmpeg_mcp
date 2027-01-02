@@ -10,13 +10,26 @@ from mcp.types import CallToolResult, TextContent, Tool
 from pydantic import ValidationError
 
 import mcp_fs_policy as fs
-from mcp_tools import expanded, workflows
+from mcp_tools import expanded, suite_advertise, workflows
 from mcp_tools.paths import ToolError, configured
+from mcp_tools.suite_descriptors import DESCRIPTORS
 
 slots = BoundedSemaphore(2)
 TOOLS = workflows.TOOLS | expanded.TOOLS | {
     "list_roots": (workflows.ToolRequest, "List currently authorized local input and output roots."),
     "list_media_formats": (workflows.ToolRequest, "Check installed readers and test named audio and video conversion profiles. Show extensions and batch limits."),
+}
+
+DISCOVERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "contract_version": {"type": "integer", "const": 1},
+        "tool": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "default": None},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+        "cursor": {"type": "string", "minLength": 1, "maxLength": 4096, "default": None},
+    },
+    "additionalProperties": False,
+    "required": ["contract_version"],
 }
 
 
@@ -47,12 +60,35 @@ def error_result(error: ToolError) -> CallToolResult:
 
 class MediaServer(MCPServer):
     async def list_tools(self) -> list[Tool]:
-        return [
+        tools = [
             Tool(name=name, description=description, input_schema=schema(model))
             for name, (model, description) in TOOLS.items()
         ]
+        tools.append(Tool(
+            name="capabilities",
+            description="List reviewed FFmpeg operations without probing the host.",
+            input_schema=DISCOVERY_SCHEMA,
+        ))
+        return tools
 
     async def call_tool(self, name: str, arguments: dict, context=None) -> CallToolResult:
+        if name == "capabilities":
+            if not suite_advertise.valid_request(arguments):
+                result = suite_advertise.error("ffmpeg", "invalid_request")
+            else:
+                protocol = context.protocol_version if context else None
+                schemas = {
+                    tool.name: (tool.input_schema, tool.output_schema)
+                    for tool in await self.list_tools()
+                }
+                result = suite_advertise.page(
+                    "ffmpeg", DESCRIPTORS, schemas, protocol or suite_advertise.REVIEWED_PROTOCOL, arguments
+                )
+            return CallToolResult(
+                is_error=result["status"] == "error",
+                content=[TextContent(type="text", text=json.dumps(result))],
+                structured_content=result,
+            )
         if name not in TOOLS:
             return error_result(ToolError("unsupported_capability", "The requested tool is unavailable."))
         model, _ = TOOLS[name]
