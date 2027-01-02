@@ -10,6 +10,11 @@ paths. See the [README](../README.md#start-over-stdio) for setup.
 
 ## Conversion discovery
 
+Check `tools/list` on the connected server. If `list_media_formats` or a
+profile in the conversion schema is missing after an upgrade, check the
+registered command and environment. Restart the server and refresh the
+client's tool list. Use only profiles in the live schema.
+
 Call `list_media_formats` with `{}` before you choose a conversion profile.
 The check runs on this host and has a 30-second deadline. It uses private
 temporary files. It does not open your media or write to your output folder.
@@ -94,7 +99,7 @@ stream reports. Small inputs use ffprobe. Globs never hydrate cloud files.
 
 ## Results and errors
 
-Read `structuredContent`. A single successful call returns `ok: true`
+Read `structuredContent`. A successful single-file call returns `ok: true`
 and the path of each input or output relative to its root. A write returns
 `artifact` with measured size, container, streams, and duration when available.
 A channel split returns these fields for each file in `artifacts`. Writes
@@ -159,7 +164,7 @@ stream rules. An example shows an MCP arguments object.
 | Tool | Use this when and example | Defaults, limits, and result |
 | --- | --- | --- |
 | `probe` | Inspect a file before editing. `{"input":"sample.mkv"}` | Accepts a file or glob. Returns `media` with the container, time, size, streams, and chapter IDs. Video streams include coded and display dimensions when available. An unreadable file can return `native_failure`. |
-| `convert_video` | Convert an old AVI for legacy playback. `{"input":"old.avi","output":"legacy.mpg","profile":"mpeg2_ps"}` | The default `mp4_playback` writes H.264 MP4 with optional AAC stereo. `mpeg2_ps` writes `.mpg` with MPEG-2 video at 25 fps, fitted within 720×576 at a 2 Mb/s video target, and optional 192 kb/s MP2 at 48 kHz stereo. Accepts `video_index` and `audio_index`. A mismatched extension gives `invalid_input`. |
+| `convert_video` | Convert an old AVI for legacy playback. `{"input":"old.avi","output":"legacy.mpg","profile":"mpeg2_ps"}` | The default `mp4_playback` writes H.264 MP4 with optional AAC stereo. [`mp4_hevc`](#high-quality-hevc-viewing-copies) writes a full-size HEVC viewing copy for simple SDR video. `mpeg2_ps` writes `.mpg` with MPEG-2 video at 25 fps, fitted within 720×576 at a 2 Mb/s video target, and optional 192 kb/s MP2 at 48 kHz stereo. Accepts `video_index` and `audio_index`. A mismatched extension gives `invalid_input`. |
 | `convert_audio` | Archive WAV files as FLAC. `{"input":"raw/*.wav","output":"encoded/"}` | Default `flac_lossless` writes `.flac` and preserves sample rate and channel count. It requires supported integer PCM or FLAC up to 24 bits. An incompatible source gives `unsupported_capability`. Use `mp3_podcast` for 128 kb/s, 48 kHz stereo `.mp3`. Accepts `audio_index`. |
 | `extract_audio` | Save a section of one audio stream. `{"input":"interview.mp4","output":"excerpt.flac","start_seconds":1.4,"duration_seconds":0.8}` | Accepts `audio_index`. The default `flac_lossless` writes 16-bit, 48 kHz stereo FLAC from the decoded source. `mp3_podcast` writes the MP3 profile above. `start_seconds` defaults to 0. A `null` or omitted `duration_seconds` uses the rest of the stream. A range outside the selected stream gives `invalid_input`. |
 | `compress_video` | Make a sharing copy. `{"input":"sample.mp4","output":"share.mp4"}` | The only profile and default is `mp4_share`. It writes H.264 MP4 with optional AAC, using CRF 28 and a fit within 1280×720 with no upscale. Accepts `video_index` and `audio_index`. Read the measured size and dimensions. This quality profile gives no fixed target size. |
